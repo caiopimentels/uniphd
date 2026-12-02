@@ -4,8 +4,9 @@ exigirLogin();
 exigirPermissaoAcao('editar_aluno', 'Seu perfil não pode anexar documentos aos alunos.');
 
 // Anexar documentos aos alunos da turma (ex.: certificado do MEC). O navegador
-// lê o texto do arquivo (PDF ou foto); aqui se descobre de qual aluno é
-// (acao=identificar) e depois se guarda na ficha dele (acao=enviar).
+// lê o texto do arquivo (PDF ou foto); aqui se descobre de qual aluno da
+// turma é (acao=identificar), busca-se na turma o aluno digitado (acao=buscar)
+// e se guarda na ficha dele (acao=enviar).
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect('/turmas/listar.php');
 }
@@ -26,10 +27,19 @@ if ($acao === 'identificar') {
     responderJson(['sucesso' => true, 'aluno' => $achado ? $resumo($achado['aluno']) : null, 'por' => $achado['por'] ?? null]);
 }
 
+// Aluno digitado à mão: busca entre os alunos desta turma, pelo nome ou CPF.
+if ($acao === 'buscar') {
+    $termo = mb_substr(input('termo'), 0, 100);
+    $digitos = preg_replace('/\D/', '', $termo);
+    $sem = fn (string $t) => mb_strtolower(str_replace(["'", '`', '^', '~', '"'], '', (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $t)));
+    $achados = mb_strlen($termo) < 2 ? [] : array_filter($alunos, fn ($a) => str_contains($sem($a['nome']), $sem($termo))
+        || (strlen($digitos) >= 3 && str_contains((string) $a['cpf'], $digitos)));
+    responderJson(['sucesso' => true, 'alunos' => array_map($resumo, array_slice(array_values($achados), 0, 15))]);
+}
+
 if ($acao === 'enviar') {
     $alunoId = (int) ($_POST['aluno_id'] ?? 0);
-    $aluno = current(array_filter($alunos, fn ($a) => (int) $a['id'] === $alunoId));
-    if (!$aluno) {
+    if (!array_filter($alunos, fn ($a) => (int) $a['id'] === $alunoId)) {
         responderJson(['sucesso' => false, 'mensagem' => 'Este aluno não está nesta turma.']);
     }
     $nome = input('nome');

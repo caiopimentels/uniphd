@@ -9,7 +9,6 @@
     const modal = document.getElementById('modal-anexar');
     if (!modal) return;
     const turma = modal.dataset.turma;
-    const alunos = window.ANEXAR_ALUNOS || [];
     const lista = document.getElementById('anx-lista');
     const botao = document.getElementById('anx-enviar');
     const resumo = document.getElementById('anx-resumo');
@@ -178,7 +177,10 @@
         } else if (item.estado === 'sem') {
             direita = `<div class="w-100">
                 <div class="small fw-semibold text-danger mb-1">Não identificado</div>
-                <input type="text" class="form-control form-control-sm anx-escolher" list="anx-alunos" autocomplete="off" placeholder="Digite o nome do aluno">
+                <div class="typeahead">
+                    <input type="text" class="form-control form-control-sm anx-escolher" autocomplete="off" placeholder="Digite o nome ou o CPF do aluno da turma">
+                    <div class="typeahead-lista d-none"></div>
+                </div>
                 <div class="small text-muted mt-1">${esc(item.aviso)}</div></div>`;
         } else {
             const repetido = item.estado === 'ok' && itens.some((i) => i !== item && i.aluno?.id === item.aluno?.id && i.estado !== 'feito');
@@ -209,14 +211,69 @@
         el.querySelector('.anx-tirar')?.addEventListener('click', () => tirar(item));
         if (el.dataset.estado === 'ok') el.querySelector('.anx-bolinha').onclick = () => desligar(item);
         const escolher = el.querySelector('.anx-escolher');
-        if (escolher) {
-            escolher.addEventListener('input', () => {
-                const nome = escolher.value.trim().toLowerCase();
-                const aluno = alunos.find((a) => a.nome.toLowerCase() === nome);
-                if (aluno) ligar(item, aluno, 'manual');
-            });
-        }
+        if (escolher) buscaAluno(item, escolher, el.querySelector('.typeahead-lista'));
         atualizarResumo();
+    }
+
+    // Busca o aluno entre os desta turma enquanto digita; clicar num nome
+    // liga o arquivo a ele.
+    function buscaAluno(item, campo, lista) {
+        let espera = null;
+        let achados = [];
+        const fechar = () => lista.classList.add('d-none');
+        // A lista é fixa na tela, colada no campo: abre para baixo, ou para
+        // cima se não couber embaixo.
+        const posicionar = () => {
+            if (lista.classList.contains('d-none')) return;
+            const r = campo.getBoundingClientRect();
+            const altura = Math.min(lista.scrollHeight, 260);
+            const cabeEmbaixo = r.bottom + 4 + altura <= window.innerHeight;
+            lista.style.left = r.left + 'px';
+            lista.style.width = r.width + 'px';
+            lista.style.top = (cabeEmbaixo ? r.bottom + 4 : Math.max(4, r.top - 4 - altura)) + 'px';
+        };
+        const pintar = (html) => { lista.innerHTML = html; lista.classList.remove('d-none'); posicionar(); };
+        modal.querySelector('.modal-body').addEventListener('scroll', posicionar);
+        window.addEventListener('resize', posicionar);
+        campo.addEventListener('input', () => {
+            clearTimeout(espera);
+            const termo = campo.value.trim();
+            if (termo.length < 2) {
+                fechar();
+                return;
+            }
+            espera = setTimeout(async () => {
+                const dados = new FormData();
+                dados.append('acao', 'buscar');
+                dados.append('turma_id', turma);
+                dados.append('termo', termo);
+                try {
+                    achados = (await postar(dados)).alunos;
+                } catch (e) {
+                    pintar(`<div class="typeahead-vazio">${esc(e.message)}</div>`);
+                    return;
+                }
+                if (campo.value.trim() !== termo) return;
+                pintar(achados.length
+                    ? achados.map((a, i) => `<button type="button" class="typeahead-item" data-i="${i}"><span class="typeahead-nome">${esc(a.nome)}</span>`
+                        + (a.ra ? `<span class="typeahead-meta">RA ${esc(a.ra)}</span>` : '') + '</button>').join('')
+                    : '<div class="typeahead-vazio">Nenhum aluno desta turma com esse nome ou CPF.</div>');
+            }, 250);
+        });
+        lista.addEventListener('mousedown', (e) => e.preventDefault()); // não perde o foco antes do clique
+        lista.addEventListener('click', (e) => {
+            const botao = e.target.closest('.typeahead-item');
+            if (botao) ligar(item, achados[+botao.dataset.i], 'manual');
+        });
+        campo.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (achados.length && !lista.classList.contains('d-none')) ligar(item, achados[0], 'manual');
+            } else if (e.key === 'Escape') {
+                fechar();
+            }
+        });
+        campo.addEventListener('blur', fechar);
     }
 
     function tirar(item) {
