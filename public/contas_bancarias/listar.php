@@ -94,7 +94,7 @@ require __DIR__ . '/../../includes/abas_configuracoes.php';
 </div>
 
 <?php if ($contasConferencia && !problemaIntegracaoBancaria()): ?>
-<div class="secao mt-4" id="conferir-boletos" style="max-width: 1100px;">
+<div class="secao mt-4" id="conferir-boletos">
     <div class="secao-titulo"><i class="bi bi-arrow-repeat"></i> Conferir boletos</div>
     <p class="small text-muted">Pergunta ao banco a situação dos boletos que ainda não estão pagos no sistema, de todas as contas com integração. O que estiver pago é baixado na hora, como no aviso automático.</p>
 
@@ -127,7 +127,7 @@ require __DIR__ . '/../../includes/abas_configuracoes.php';
         <div class="d-flex flex-wrap align-items-center gap-3">
             <table class="table table-sm mb-0 flex-grow-1" style="max-width: 560px;">
                 <?php foreach ($contasConferencia as $c): if ($filtro['conta'] && $filtro['conta'] !== (int) $c['id']) continue; $a = $abertosPorConta[$c['id']] ?? ['qtd' => 0, 'total' => 0]; ?>
-                    <tr><td><?= e($c['apelido']) ?> <span class="small text-muted">· <?= e(nomeIntegracaoConta($c['integracao'])) ?></span></td><td class="text-end"><?= (int) $a['qtd'] ?> boleto(s)</td><td class="text-end"><?= formatMoney($a['total']) ?></td></tr>
+                    <tr><td><?= e($c['apelido']) ?><?php if (nomeIntegracaoConta($c['integracao']) !== $c['apelido']): ?> <span class="small text-muted">· <?= e(nomeIntegracaoConta($c['integracao'])) ?></span><?php endif; ?></td><td class="text-end"><?= (int) $a['qtd'] ?> boleto(s)</td><td class="text-end"><?= formatMoney($a['total']) ?></td></tr>
                 <?php endforeach; ?>
             </table>
             <button type="button" class="btn btn-brand ms-auto" id="btn-conferir" onclick="conferirBoletos()" <?= $totalAbertos ? '' : 'disabled' ?>>
