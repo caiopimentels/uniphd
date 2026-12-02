@@ -415,8 +415,8 @@ function trocar(texto, valores, html) {
         const p = valores[t];
         return html
             ? '<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin:6px 0"><strong>' + esc(p.descricao) + '</strong><br>Vencimento: ' + esc(valores['{vencimento}'])
-              + ' · Valor: <strong>' + p.valor + '</strong><br>Linha digitável: <span style="font-family:monospace">' + p.linha + '</span><br>Pix copia e cola: <span style="font-family:monospace">' + p.pix + '</span></div>'
-            : '• ' + p.descricao + ' — vence ' + valores['{vencimento}'] + ' — ' + p.valor + '\n  Linha digitável: ' + p.linha + '\n  Pix copia e cola: ' + p.pix;
+              + ' · Valor: <strong>' + p.valor + '</strong></div>'
+            : '• ' + p.descricao + ' — vence ' + valores['{vencimento}'] + ' — ' + p.valor;
     });
 }
 function atualizarPrevia() {
