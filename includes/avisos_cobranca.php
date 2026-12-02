@@ -93,7 +93,7 @@ function quandoVenceAviso(int $diasDesdeVencimento): string
 function tagsAvisoCobranca(): array
 {
     return [
-        '{parcelas}' => 'Lista das parcelas do aviso (descrição, vencimento, valor, linha digitável e Pix)',
+        '{parcelas}' => 'Lista das parcelas do aviso (descrição, vencimento e valor)',
         '{valor_total}' => 'Soma das parcelas do aviso',
         '{vencimento}' => 'Vencimento (o mais próximo, se forem várias)',
         '{quando_vence}' => '"vence em 5 dias", "vence hoje" ou "venceu há 3 dias" (lembretes de vencimento)',
@@ -257,7 +257,12 @@ function valoresTagsAviso(PDO $pdo, array $parcelas, array $config, bool $html):
     ];
 }
 
-/** {parcelas} no e-mail: uma caixinha por parcela (já é HTML). */
+/**
+ * {parcelas} no e-mail: uma caixinha por parcela (já é HTML), só com o que
+ * é a parcela, vencimento e valor. Linha digitável e Pix não vão na lista,
+ * para o aluno pagar pelo portal (e-mail com código de boleto é o que golpe
+ * imita).
+ */
 function listaParcelasAvisoHtml(array $parcelas): string
 {
     $html = '';
@@ -266,22 +271,18 @@ function listaParcelasAvisoHtml(array $parcelas): string
         $html .= '<div style="border:1px solid #ddd;border-radius:6px;padding:10px 12px;margin:8px 0;font-family:Arial,sans-serif;font-size:14px">'
             . '<strong>' . e($p['descricao']) . '</strong><br>'
             . 'Vencimento: ' . e(formatDate($p['data_vencimento'])) . ' · Valor: <strong>' . e(formatMoney((float) ($pago ? $p['valor_recebido'] : $p['valor']))) . '</strong>'
-            . ($p['linha_digitavel'] ? '<br>Linha digitável: <span style="font-family:monospace">' . e($p['linha_digitavel']) . '</span>' : '')
-            . ($p['pix_copia_cola'] ? '<br>Pix copia e cola: <span style="font-family:monospace;font-size:12px;word-break:break-all">' . e($p['pix_copia_cola']) . '</span>' : '')
             . '</div>';
     }
     return $html;
 }
 
-/** {parcelas} no WhatsApp: texto simples. */
+/** {parcelas} no WhatsApp: texto simples (também sem linha digitável e Pix). */
 function listaParcelasAvisoTexto(array $parcelas): string
 {
     $linhas = [];
     foreach ($parcelas as $p) {
         $pago = $p['data_recebimento'] && $p['valor_recebido'] !== null;
-        $linhas[] = '• ' . $p['descricao'] . ' — vence ' . formatDate($p['data_vencimento']) . ' — ' . formatMoney((float) ($pago ? $p['valor_recebido'] : $p['valor']))
-            . ($p['linha_digitavel'] ? "\n  Linha digitável: " . $p['linha_digitavel'] : '')
-            . ($p['pix_copia_cola'] ? "\n  Pix copia e cola: " . $p['pix_copia_cola'] : '');
+        $linhas[] = '• ' . $p['descricao'] . ' — vence ' . formatDate($p['data_vencimento']) . ' — ' . formatMoney((float) ($pago ? $p['valor_recebido'] : $p['valor']));
     }
     return implode("\n\n", $linhas);
 }

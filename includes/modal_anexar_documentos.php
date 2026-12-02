@@ -3,7 +3,8 @@
 // arquivos, o sistema lê cada um e liga ao aluno (pelo CPF ou nome). Lado a
 // lado: arquivo — bolinha — aluno. Bolinha verde = ligado (clique desfaz);
 // X vermelho = não achou (digite o nome). Guarda nos anexos da ficha.
-// Precisa de $id (turma) e $alunosAnexar ([id, nome]).
+// Precisa de $id (turma). Sem achar, digita-se o aluno: a busca é entre os
+// alunos da turma.
 ?>
 <style>
     #modal-anexar .anx-solta { border: 2px dashed var(--bs-border-color); border-radius: 10px; padding: 18px; text-align: center; cursor: pointer; color: var(--bs-secondary-color); transition: border-color .15s, background .15s; }
@@ -26,6 +27,8 @@
     #modal-anexar .anx-linha[data-estado=feito] .anx-bolinha { background: var(--bs-success); color: #fff; }
     #modal-anexar .anx-linha[data-estado=erro] .anx-bolinha { background: var(--bs-danger); color: #fff; }
     #modal-anexar .anx-tirar { margin-left: auto; align-self: flex-start; }
+    /* Busca do aluno: a lista flutua por cima de tudo (fixa na tela), para o modal rolável não cortar. */
+    #modal-anexar .typeahead-lista { position: fixed; z-index: 1070; max-height: 260px; }
     @media (max-width: 767px) {
         #modal-anexar .anx-linha { grid-template-columns: 1fr; }
         #modal-anexar .anx-ligacao { height: 46px; }
@@ -59,9 +62,6 @@
                     <strong>Escolha os arquivos</strong> ou arraste para cá — PDF, JPG ou PNG, um ou vários
                 </label>
                 <div id="anx-lista"></div>
-                <datalist id="anx-alunos">
-                    <?php foreach ($alunosAnexar as $a): ?><option value="<?= e($a['nome']) ?>"></option><?php endforeach; ?>
-                </datalist>
             </div>
             <div class="modal-footer">
                 <span class="small text-muted me-auto" id="anx-resumo"></span>
@@ -71,5 +71,4 @@
         </div>
     </div>
 </div>
-<script>window.ANEXAR_ALUNOS = <?= json_encode($alunosAnexar, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;</script>
-<script src="/assets/js/anexar-documentos.js"></script>
+<script src="<?= e(assetUrl('/assets/js/anexar-documentos.js')) ?>"></script>
