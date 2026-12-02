@@ -3,10 +3,12 @@
     <aside class="pagina-acoes-lateral"><div class="titulo">Ações</div><?= $pageAction ?></aside>
     </div>
     <?php endif; ?>
+    <?php if (empty($layoutEmbutido) && empty($semRodapePagina)): ?>
     <div class="pagina-rodape d-flex justify-content-between">
         <span><?= e(nomeSistema()) ?> · <?= date('Y') ?></span>
         <?php if ($versao = versaoSistema()): ?><span title="Versão do sistema<?= $versao['data'] ? ' · ' . e($versao['data']) : '' ?>">v<?= e($versao['numero']) ?></span><?php endif; ?>
     </div>
+    <?php endif; ?>
 </main>
 <style>
 .topnav-sino { position: relative; }

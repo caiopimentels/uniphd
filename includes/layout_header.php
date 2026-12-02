@@ -73,7 +73,7 @@ $menus = [
     'portal' => [
         'rotulo' => 'Portal',
         'itens' => [
-            ['Site do portal', '/configuracoes/portal.php', usuarioPodeGerenciarPortal(), 'portal'],
+            ['Site do portal', '/configuracoes/portal_visual.php', usuarioPodeGerenciarPortal(), 'portal'],
             ['Avisos aos alunos', '/avisos/listar.php', usuarioTemPermissao('gerenciar_avisos'), 'avisos'],
             ['Documentos (modelos)', '/configuracoes/certificado.php', usuarioPodeEditarDocumentos(), 'certificado'],
         ],
@@ -129,9 +129,14 @@ $menus = [
         );
     }
 </style>
+<?php // Tela aberta dentro do painel do editor visual do portal: sem menu, sem cabeçalho. ?>
+<?php if (!empty($layoutEmbutido)): ?>
+<style>.layout-embutido .pagina { padding: 14px 16px 24px; min-height: 0; max-width: none; } .layout-embutido .secao { max-width: none !important; }</style>
+<?php endif; ?>
 </head>
-<body>
+<body<?= !empty($layoutEmbutido) ? ' class="layout-embutido"' : '' ?>>
 
+<?php if (empty($layoutEmbutido)): ?>
 <header class="topnav">
     <div class="topnav-inner">
         <span class="topnav-logo">
@@ -295,8 +300,10 @@ $menus = [
         </div>
     </div>
 </header>
+<?php endif; ?>
 
 <main class="pagina">
+    <?php if (empty($layoutEmbutido)): ?>
     <div class="pagina-cabecalho">
         <div class="pagina-titulo-area">
             <?php if ($pageBreadcrumb): ?><div class="pagina-breadcrumb"><?= e($pageBreadcrumb) ?></div><?php endif; ?>
@@ -306,6 +313,7 @@ $menus = [
             <div class="pagina-acoes <?= !empty($acoesLaterais) ? 'acoes-no-topo' : '' ?>"><?= $pageAction ?></div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
     <?php if (!empty($acoesLaterais) && $pageAction): ?>
     <?php // Ações numa coluna fixa à direita (fecha em layout_footer.php); em tela estreita voltam ao topo. ?>
     <div class="pagina-grade-lateral"><div class="pagina-conteudo-principal">

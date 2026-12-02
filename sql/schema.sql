@@ -242,6 +242,8 @@ CREATE TABLE configuracoes (
     -- O que aparece no rodapé, item a item (ver itensRodapePortal()).
     portal_rodape_itens VARCHAR(255) DEFAULT NULL,
     portal_redes TEXT DEFAULT NULL,
+    -- Aparência geral do portal (editor visual), em JSON. Vazio = padrão.
+    portal_aparencia TEXT DEFAULT NULL,
     -- Em branco: <endereço do sistema>/portal/verificar.php
     certificado_url_verificacao VARCHAR(255) DEFAULT NULL,
 
@@ -1204,6 +1206,8 @@ CREATE TABLE portal_banner_imagens (
     link VARCHAR(255) DEFAULT NULL,
     nova_aba TINYINT(1) NOT NULL DEFAULT 0,
     texto_alternativo VARCHAR(150) DEFAULT NULL,
+    -- Parte da foto que aparece: "x,y,zoom" (x/y em %, zoom 1 a 3). Vazio = centro.
+    enquadramento VARCHAR(30) DEFAULT NULL,
     ordem INT NOT NULL DEFAULT 0,
     CONSTRAINT fk_banner_imagem_bloco FOREIGN KEY (bloco_id) REFERENCES portal_blocos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

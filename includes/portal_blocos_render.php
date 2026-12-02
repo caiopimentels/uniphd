@@ -10,23 +10,78 @@ $configSite = buscarConfiguracoes($pdo);
 $publicoSite = publicoAtualPortal();
 $alunoExemplo = $publicoSite === 'alunos' && !alunoLogado();
 $destacar = emPreviaPortal() ? (int) ($_GET['destacar'] ?? 0) : 0;
+$editorVisual = rascunhosPortalAtivos();
 $abrirLink = fn (array $c, string $chaveLink = 'botao_link') => !empty($c[$chaveLink])
     ? 'href="' . e($c[$chaveLink]) . '"' . (!empty($c['nova_aba']) ? ' target="_blank" rel="noopener"' : '') : '';
 ?>
 <div class="portal-blocos mb-4">
 <?php foreach ($blocosRender as $bloco): $c = $bloco['config']; ob_start(); ?>
-        <?php if ($bloco['titulo'] && !in_array($bloco['tipo'], ['imagem_texto', 'chamada', 'saudacao'], true)): ?>
+        <?php if ($bloco['titulo'] && !in_array($bloco['tipo'], ['imagem_texto', 'chamada', 'saudacao', 'destaque', 'diferenciais', 'depoimentos'], true)): ?>
             <h2 class="bloco-titulo"><?= e($bloco['titulo']) ?></h2>
         <?php endif; ?>
 
-        <?php if ($bloco['tipo'] === 'banner'): ?>
+        <?php if ($bloco['tipo'] === 'destaque'): ?>
+            <?php $linkZapDestaque = !empty($c['whatsapp']) ? linkWhatsapp($configSite['whatsapp_numero'] ?? '', (string) ($c['whatsapp_mensagem'] ?? '')) : null; ?>
+            <div class="bloco-destaque <?= empty($c['imagem']) ? 'sem-imagem' : '' ?>">
+                <?php if (!empty($c['imagem'])): ?><img class="destaque-fundo" src="<?= e($c['imagem']) ?>" alt=""<?= ($estiloImg = estiloEnquadramento($c['imagem_enquadramento'] ?? null)) ? ' style="' . e($estiloImg) . '"' : '' ?>><?php endif; ?>
+                <div class="destaque-conteudo">
+                    <?php if (!empty($c['etiqueta'])): ?><div class="venda-etiqueta"><?= e($c['etiqueta']) ?></div><?php endif; ?>
+                    <?php if ($bloco['titulo']): ?><h1 class="destaque-titulo"><?= e($bloco['titulo']) ?></h1><?php endif; ?>
+                    <?php if (!empty($c['texto'])): ?><p class="destaque-texto"><?= nl2br(e($c['texto'])) ?></p><?php endif; ?>
+                    <?php if ((!empty($c['botao_texto']) && !empty($c['botao_link'])) || $linkZapDestaque): ?>
+                        <div class="destaque-botoes">
+                            <?php if (!empty($c['botao_texto']) && !empty($c['botao_link'])): ?><a class="btn btn-lg btn-venda" <?= $abrirLink($c) ?>><?= e($c['botao_texto']) ?> <i class="bi bi-arrow-right"></i></a><?php endif; ?>
+                            <?php if ($linkZapDestaque): ?><a class="btn btn-lg btn-venda-contorno" href="<?= e($linkZapDestaque) ?>" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> <?= e($c['whatsapp_texto'] ?? '' ?: 'Falar no WhatsApp') ?></a><?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($c['selos'])): ?>
+                        <ul class="destaque-selos"><?php foreach ((array) $c['selos'] as $selo): ?><li><i class="bi bi-check2-circle"></i> <?= e($selo) ?></li><?php endforeach; ?></ul>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+        <?php elseif ($bloco['tipo'] === 'diferenciais'): ?>
+            <div class="bloco-venda venda-<?= ($c['estilo'] ?? 'claro') === 'escuro' ? 'escuro' : 'claro' ?>">
+                <div class="venda-cabeca">
+                    <?php if (!empty($c['etiqueta'])): ?><div class="venda-etiqueta"><?= e($c['etiqueta']) ?></div><?php endif; ?>
+                    <?php if ($bloco['titulo']): ?><h2 class="venda-titulo"><?= e($bloco['titulo']) ?></h2><?php endif; ?>
+                    <?php if (!empty($c['texto'])): ?><p class="venda-texto"><?= nl2br(e($c['texto'])) ?></p><?php endif; ?>
+                </div>
+                <div class="diferenciais-grade">
+                    <?php foreach ((array) ($c['itens'] ?? []) as $item): ?>
+                        <div class="diferencial">
+                            <i class="bi <?= e(array_key_exists($item['icone'] ?? '', iconesDiferenciaisPortal()) ? $item['icone'] : 'bi-check2-circle') ?>"></i>
+                            <div><div class="diferencial-titulo"><?= e($item['titulo'] ?? '') ?></div><?php if (!empty($item['texto'])): ?><div class="diferencial-texto"><?= e($item['texto']) ?></div><?php endif; ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php if (!empty($c['botao_texto']) && !empty($c['botao_link'])): ?><div class="venda-rodape"><a class="btn btn-lg btn-venda" <?= $abrirLink($c) ?>><?= e($c['botao_texto']) ?> <i class="bi bi-arrow-right"></i></a></div><?php endif; ?>
+            </div>
+
+        <?php elseif ($bloco['tipo'] === 'depoimentos'): ?>
+            <div class="bloco-venda venda-<?= ($c['estilo'] ?? 'claro') === 'escuro' ? 'escuro' : 'claro' ?>">
+                <div class="venda-cabeca">
+                    <?php if (!empty($c['etiqueta'])): ?><div class="venda-etiqueta"><?= e($c['etiqueta']) ?></div><?php endif; ?>
+                    <?php if ($bloco['titulo']): ?><h2 class="venda-titulo"><?= e($bloco['titulo']) ?></h2><?php endif; ?>
+                    <?php if (!empty($c['texto'])): ?><p class="venda-texto"><?= nl2br(e($c['texto'])) ?></p><?php endif; ?>
+                </div>
+                <div class="depoimentos-mosaico">
+                    <?php foreach ($bloco['imagens'] as $img): $tag = $img['link'] ? 'a' : 'figure'; ?>
+                        <<?= $tag ?> class="depoimento" <?php if ($img['link']): ?>href="<?= e($img['link']) ?>"<?= $img['nova_aba'] ? ' target="_blank" rel="noopener"' : '' ?><?php endif; ?>>
+                            <img src="<?= e($img['imagem']) ?>" alt="<?= e($img['texto_alternativo'] ?: 'Depoimento de aluno') ?>" loading="lazy">
+                        </<?= $tag ?>>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+        <?php elseif ($bloco['tipo'] === 'banner'): ?>
             <?php $efeito = array_key_exists($c['efeito'] ?? '', efeitosBannerPortal()) ? $c['efeito'] : 'esmaecer'; ?>
             <div class="banner banner-<?= e($bloco['altura']) ?> banner-<?= $efeito ?>" data-slides="<?= count($bloco['imagens']) ?>"
                  data-tempo="<?= max(2, min(60, (int) ($c['tempo'] ?? 6))) ?>" data-pausar="<?= ($c['pausar'] ?? true) ? '1' : '0' ?>">
                 <?php foreach ($bloco['imagens'] as $i => $img): $tag = $img['link'] ? 'a' : 'div'; ?>
                     <<?= $tag ?> class="banner-slide <?= $i === 0 ? 'ativo' : '' ?>"
                         <?php if ($img['link']): ?>href="<?= e($img['link']) ?>"<?= $img['nova_aba'] ? ' target="_blank" rel="noopener"' : '' ?><?php endif; ?>>
-                        <img src="<?= e($img['imagem']) ?>" alt="<?= e($img['texto_alternativo'] ?: $bloco['titulo'] ?: '') ?>" <?= $i ? 'loading="lazy"' : '' ?>>
+                        <img src="<?= e($img['imagem']) ?>" alt="<?= e($img['texto_alternativo'] ?: $bloco['titulo'] ?: '') ?>" <?= $i ? 'loading="lazy"' : '' ?><?= ($estiloImg = estiloEnquadramento($img['enquadramento'] ?? null)) ? ' style="' . e($estiloImg) . '"' : '' ?>>
                     </<?= $tag ?>>
                 <?php endforeach; ?>
                 <?php if (count($bloco['imagens']) > 1): ?>
@@ -53,12 +108,17 @@ $abrirLink = fn (array $c, string $chaveLink = 'botao_link') => !empty($c[$chave
             <div class="bloco-texto"><?= e($bloco['texto']) ?></div>
 
         <?php elseif ($bloco['tipo'] === 'imagem_texto'): ?>
-            <div class="bloco-imagem-texto <?= ($c['lado'] ?? 'esquerda') === 'direita' ? 'imagem-direita' : '' ?>">
-                <?php if (!empty($c['imagem'])): ?><div class="lado-imagem"><img src="<?= e($c['imagem']) ?>" alt="" loading="lazy"></div><?php endif; ?>
+            <?php $escuro = ($c['estilo'] ?? 'claro') === 'escuro'; ?>
+            <div class="bloco-imagem-texto <?= ($c['lado'] ?? 'esquerda') === 'direita' ? 'imagem-direita' : '' ?> <?= $escuro ? 'venda-escuro' : '' ?>">
+                <?php if (!empty($c['imagem'])): ?><div class="lado-imagem"><img src="<?= e($c['imagem']) ?>" alt="" loading="lazy"<?= ($estiloImg = estiloEnquadramento($c['imagem_enquadramento'] ?? null)) ? ' style="' . e($estiloImg) . '"' : '' ?>></div><?php endif; ?>
                 <div class="lado-texto">
+                    <?php if (!empty($c['etiqueta'])): ?><div class="venda-etiqueta"><?= e($c['etiqueta']) ?></div><?php endif; ?>
                     <?php if ($bloco['titulo']): ?><h2><?= e($bloco['titulo']) ?></h2><?php endif; ?>
                     <?php if (!empty($c['texto'])): ?><p><?= nl2br(e($c['texto'])) ?></p><?php endif; ?>
-                    <?php if (!empty($c['botao_texto']) && !empty($c['botao_link'])): ?><a class="btn btn-brand" <?= $abrirLink($c) ?>><?= e($c['botao_texto']) ?></a><?php endif; ?>
+                    <?php if (!empty($c['selos'])): ?>
+                        <ul class="destaque-selos"><?php foreach ((array) $c['selos'] as $selo): ?><li><i class="bi bi-check2-circle"></i> <?= e($selo) ?></li><?php endforeach; ?></ul>
+                    <?php endif; ?>
+                    <?php if (!empty($c['botao_texto']) && !empty($c['botao_link'])): ?><a class="btn <?= $escuro ? 'btn-lg btn-venda' : 'btn-brand' ?>" <?= $abrirLink($c) ?>><?= e($c['botao_texto']) ?><?= $escuro ? ' <i class="bi bi-arrow-right"></i>' : '' ?></a><?php endif; ?>
                 </div>
             </div>
 
@@ -151,7 +211,9 @@ $abrirLink = fn (array $c, string $chaveLink = 'botao_link') => !empty($c[$chave
     // ocupa espaço na página.
     $conteudoBloco = ob_get_clean();
     if (trim($conteudoBloco) !== ''): ?>
-    <section class="bloco bloco-<?= e($bloco['largura']) ?> bloco-tipo-<?= e($bloco['tipo']) ?><?= $destacar === (int) $bloco['id'] ? ' bloco-destacado' : '' ?>" id="bloco-<?= (int) $bloco['id'] ?>"><?= $conteudoBloco ?></section>
+    <?php [$classesVisual, $estiloVisual] = atributosVisualBloco($bloco); ?>
+    <section class="bloco bloco-<?= e($bloco['largura']) ?> bloco-tipo-<?= e($bloco['tipo']) ?> <?= e($classesVisual) ?><?= $destacar === (int) $bloco['id'] ? ' bloco-destacado' : '' ?>" id="bloco-<?= (int) $bloco['id'] ?>"
+        <?= $estiloVisual ? 'style="' . e($estiloVisual) . '"' : '' ?> <?= $editorVisual ? 'data-editor-bloco="' . (int) $bloco['id'] . '" data-editor-nome="' . e(tiposBlocoPortal()[$bloco['tipo']][0] ?? $bloco['tipo']) . '"' : '' ?>><?= $conteudoBloco ?></section>
     <?php endif; ?>
 <?php endforeach; ?>
 </div>

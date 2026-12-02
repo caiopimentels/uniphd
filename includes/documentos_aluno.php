@@ -94,7 +94,7 @@ function caminhoGhostscript(): ?string
  * anexos da ficha. $rotulo e $tipos: para as mensagens e o que é aceito.
  * Retorna ['ok', 'mensagem', 'arquivo' (relativo), 'mime', 'tamanho_original', 'tamanho', 'nome_original'].
  */
-function processarArquivoAluno(int $alunoId, array $arquivo, bool $aceitaPdf, bool $aceitaImagem, string $rotulo): array
+function processarArquivoAluno(int $alunoId, array $arquivo, bool $aceitaPdf, bool $aceitaImagem, string $rotulo, bool $comprimirPdf = true): array
 {
     $doc = ['aceita_pdf' => $aceitaPdf, 'aceita_imagem' => $aceitaImagem, 'nome' => $rotulo];
     $falha = fn (string $m) => ['ok' => false, 'mensagem' => $m];
@@ -174,7 +174,8 @@ function processarArquivoAluno(int $alunoId, array $arquivo, bool $aceitaPdf, bo
             return $falha('Este PDF tem conteúdo ativo (script, formulário ou arquivo embutido) e não é aceito por segurança. Envie uma versão "impressa em PDF" ou uma foto do documento.');
         }
         $gravado = false;
-        if ($gs = caminhoGhostscript()) {
+        // Sem comprimir: PDF assinado digitalmente (ex.: certificado do MEC) perde a assinatura se for regravado.
+        if ($comprimirPdf && ($gs = caminhoGhostscript())) {
             $temporario = $pasta . '/.gs_' . bin2hex(random_bytes(6)) . '.pdf';
             $comando = escapeshellarg($gs) . ' -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -dCompatibilityLevel=1.5 -dPDFSETTINGS=/ebook'
                 . ' -sOutputFile=' . escapeshellarg($temporario) . ' ' . escapeshellarg($arquivo['tmp_name']) . ' 2>&1';
@@ -320,13 +321,13 @@ function anexosAluno(PDO $pdo, int $alunoId, bool $soVisiveis = false): array
     return $stmt->fetchAll();
 }
 
-function salvarAnexoAluno(PDO $pdo, int $alunoId, string $nome, array $arquivo, bool $visivel): array
+function salvarAnexoAluno(PDO $pdo, int $alunoId, string $nome, array $arquivo, bool $visivel, bool $comprimirPdf = true): array
 {
     $nome = mb_substr(trim($nome), 0, 150);
     if ($nome === '') {
         return ['ok' => false, 'mensagem' => 'Dê um nome ao anexo (ex.: Contrato assinado).'];
     }
-    $gravado = processarArquivoAluno($alunoId, $arquivo, true, true, $nome);
+    $gravado = processarArquivoAluno($alunoId, $arquivo, true, true, $nome, $comprimirPdf);
     if (!$gravado['ok']) {
         return $gravado;
     }
@@ -335,4 +336,65 @@ function salvarAnexoAluno(PDO $pdo, int $alunoId, string $nome, array $arquivo, 
     )->execute([$alunoId, $nome, $gravado['arquivo'], $gravado['nome_original'], $gravado['mime'], $gravado['tamanho_original'], $gravado['tamanho'], $visivel ? 1 : 0, usuarioAtualNome()]);
     registrarHistoricoAluno($pdo, $alunoId, 'documento', 'Anexo "' . $nome . '" guardado na ficha' . ($visivel ? ' (liberado para o aluno)' : ''));
     return ['ok' => true, 'mensagem' => 'Anexo "' . $nome . '" guardado' . ($visivel ? ' e liberado para o aluno.' : '.')];
+}
+
+/**
+ * Anexar documentos à turma: procura, no texto lido do arquivo (PDF ou foto),
+ * qual destes alunos ele é. Primeiro pelo CPF; depois pelo nome completo;
+ * por fim por quase todas as palavras do nome (a leitura de foto erra letras).
+ * $alunos: [['id', 'nome', 'cpf', ...]]. Retorna ['aluno' => linha, 'por' => 'cpf'|'nome'] ou null.
+ */
+function identificarAlunoNoTexto(array $alunos, string $texto): ?array
+{
+    $limpar = function (string $t): string {
+        // Sem acento ("í" vira "i"; em alguns servidores vira "'i": tira a marca).
+        $t = str_replace(["'", '`', '^', '~', '"'], '', (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $t));
+        return ' ' . trim((string) preg_replace('/\s+/', ' ', preg_replace('/[^A-Z]+/', ' ', strtoupper($t)))) . ' ';
+    };
+
+    preg_match_all('/\d{3}[\s.]*\d{3}[\s.]*\d{3}[\s.\-]*\d{2}/', $texto, $achados);
+    $cpfs = array_unique(array_map(fn ($c) => preg_replace('/\D/', '', $c), $achados[0]));
+    $porCpf = array_values(array_filter($alunos, fn ($a) => $a['cpf'] && in_array(preg_replace('/\D/', '', $a['cpf']), $cpfs, true)));
+    if (count($porCpf) === 1) {
+        return ['aluno' => $porCpf[0], 'por' => 'cpf'];
+    }
+
+    $textoLimpo = $limpar($texto);
+    $porNome = array_values(array_filter($alunos, fn ($a) => trim($limpar($a['nome'])) !== '' && str_contains($textoLimpo, $limpar($a['nome']))));
+    if ($porNome) {
+        // Dois nomes no texto (um contido no outro, ex.: "Ana Silva" e "Ana Silva Souza"): fica o maior, se for um só.
+        usort($porNome, fn ($a, $b) => strlen($b['nome']) <=> strlen($a['nome']));
+        if (count($porNome) === 1 || strlen($limpar($porNome[0]['nome'])) > strlen($limpar($porNome[1]['nome']))) {
+            return ['aluno' => $porNome[0], 'por' => 'nome'];
+        }
+        return null;
+    }
+
+    // Quase igual: cada palavra do nome (sem "de", "da"...) aparece no texto, aceitando 1 letra errada nas maiores.
+    $palavrasTexto = array_unique(array_filter(explode(' ', trim($textoLimpo)), fn ($p) => strlen($p) >= 3));
+    $ligacoes = ['DE', 'DA', 'DO', 'DAS', 'DOS', 'E'];
+    $notas = [];
+    foreach ($alunos as $i => $a) {
+        $palavras = array_values(array_filter(explode(' ', trim($limpar($a['nome']))), fn ($p) => strlen($p) >= 3 && !in_array($p, $ligacoes, true)));
+        if (count($palavras) < 2) {
+            continue;
+        }
+        $certas = 0;
+        foreach ($palavras as $p) {
+            foreach ($palavrasTexto as $pt) {
+                if ($pt === $p || (strlen($p) >= 5 && abs(strlen($pt) - strlen($p)) <= 1 && levenshtein($pt, $p) <= 1)) {
+                    $certas++;
+                    break;
+                }
+            }
+        }
+        $notas[$i] = $certas / count($palavras);
+    }
+    arsort($notas);
+    $melhores = array_slice($notas, 0, 2, true);
+    $primeiro = array_key_first($melhores);
+    if ($primeiro !== null && $melhores[$primeiro] >= 0.75 && (count($melhores) === 1 || array_values($melhores)[1] < $melhores[$primeiro])) {
+        return ['aluno' => $alunos[$primeiro], 'por' => 'nome'];
+    }
+    return null;
 }

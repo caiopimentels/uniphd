@@ -21,6 +21,8 @@ $tituloPagina = $tituloPagina ?? $nomePortal;
 $telaPortal = $telaPortal ?? null;
 $paginaTela = $telaPortal ? buscarPaginaPortal($pdo, 'chave', $telaPortal) : null;
 $publicoPortal = publicoAtualPortal();
+// Aparência geral (Portal › Editor visual › Aparência): cores, fontes, topo.
+$aparencia = aparenciaPortal($configPortal);
 
 // Avisos da secretaria: para o aluno logado, os dele (sininho com os
 // pendentes); para o visitante, os de "todo mundo". Só os marcados para
@@ -51,30 +53,33 @@ $enderecoAtual = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) . (str_e
 $enderecoAtual = $enderecoAtual === '/portal/' ? '/portal/index.php' : $enderecoAtual;
 ?>
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-br" data-bs-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="<?= e($aparencia['fundo']) ?>">
     <meta name="csrf-token" content="<?= e(csrfToken()) ?>">
     <?php if ($iconeAba = urlIconeAba()): ?><link rel="icon" type="image/png" href="<?= e($iconeAba) ?>"><?php endif; ?>
     <title><?= e($tituloPagina) ?> · <?= e($nomePortal) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="<?= e(urlFontesPortal($aparencia)) ?>" rel="stylesheet">
     <link href="<?= e(assetUrl('/assets/css/portal.css')) ?>" rel="stylesheet">
     <?php if ($temArteAviso || !empty($comArteAviso)): ?>
         <link href="<?= e(urlFontesArteAviso()) ?>" rel="stylesheet">
         <link href="<?= e(assetUrl('/assets/css/aviso-arte.css')) ?>" rel="stylesheet">
     <?php endif; ?>
-    <style>:root { --accent: <?= e($corPrimaria) ?>; --accent-dark: <?= e($corSecundaria) ?>; --accent-soft: color-mix(in srgb, <?= e($corPrimaria) ?> 10%, white); }</style>
+    <?php // A cor do portal vira o dourado do tema (portal.css puxa para o claro). ?>
+    <style>:root { --marca: <?= e($corPrimaria) ?>; } <?= cssAparenciaPortal($aparencia) ?></style>
 </head>
-<body class="portal">
+<body class="portal<?= $aparencia['topo'] === 'claro' ? ' topo-claro' : '' ?><?= $aparencia['animacoes'] ? '' : ' sem-animacoes' ?>">
 
 <header class="portal-topo">
     <div class="portal-topo-inner">
         <a class="portal-marca" href="/portal/index.php">
             <?php if (!empty($configPortal['logo_sistema'])): ?>
-                <img src="<?= e($configPortal['logo_sistema']) ?>" alt="">
+                <img src="<?= e($configPortal['logo_sistema']) ?>" alt="<?= e($nomePortal) ?>" onerror="this.remove()">
             <?php else: ?>
                 <span class="letra"><?= e(mb_strtoupper(mb_substr($nomePortal, 0, 1))) ?></span>
             <?php endif; ?>
