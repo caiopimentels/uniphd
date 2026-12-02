@@ -1,8 +1,9 @@
 <?php
 
-// Cobrança bancária (boleto / boleto+Pix) — por enquanto só monta e valida
-// o que seria enviado ao Itaú (API de Cobrança v2, registro de boleto). O
-// envio de fato, com credenciais e certificado, é a próxima etapa.
+// Cobrança bancária (boleto / boleto+Pix) das parcelas: monta o pedido,
+// reserva o nosso número, guarda o resultado, tarifas e auditoria. A
+// conversa com o banco (endereços, formatos, chamadas) fica na integração
+// bancária, fora desta pasta (includes/integracao_bancaria.php).
 
 function bancosConhecidos(): array
 {
@@ -27,67 +28,6 @@ function instrumentosCobranca(): array
         'boleto' => 'Boleto',
         'boleto_pix' => 'Boleto + Pix (QR Code no boleto)',
     ];
-}
-
-function especiesItau(): array
-{
-    return [
-        '01' => 'DM - Duplicata de Venda Mercantil',
-        '02' => 'NP - Nota Promissória',
-        '03' => 'NS - Nota de Seguro',
-        '04' => 'ME - Mensalidade Escolar',
-        '05' => 'RC - Recibo',
-        '06' => 'CT - Contrato',
-        '08' => 'DS - Duplicata de Prestação de Serviços',
-        '09' => 'LC - Letra de Câmbio',
-        '15' => 'DD - Documento de Dívida',
-        '17' => 'FS - Fatura de Serviço',
-        '91' => 'CD - Confissão de Dívida',
-        '94' => 'CPS - Conta de Prestação de Serviços',
-        '98' => 'TA - Termo de Acordo',
-        '99' => 'DV - Diversos',
-    ];
-}
-
-function tiposJurosItau(): array
-{
-    return [
-        '05' => 'Isento (não cobra juros)',
-        '90' => 'Percentual mensal',
-        '91' => 'Percentual diário',
-        '92' => 'Percentual anual',
-    ];
-}
-
-function tiposMultaItau(): array
-{
-    return [
-        '03' => 'Isento (não cobra multa)',
-        '02' => 'Percentual sobre o valor',
-    ];
-}
-
-/**
- * id_beneficiario do Itaú = agência (4) + conta (7) + dígito (1), só
- * números. Ex.: agência 1500, conta 52061-? -> "1500" + "0005206" + "1".
- * Retorna null se faltar algum pedaço ou se não couber no formato.
- */
-function idBeneficiarioItau(array $conta): ?string
-{
-    $agencia = apenasDigitos((string) $conta['agencia']);
-    $numero = apenasDigitos((string) $conta['conta']);
-    $digito = apenasDigitos((string) ($conta['conta_digito'] ?? ''));
-
-    if ($agencia === '' || $numero === '' || strlen($digito) !== 1 || strlen($agencia) > 4 || strlen($numero) > 7) {
-        return null;
-    }
-    return str_pad($agencia, 4, '0', STR_PAD_LEFT) . str_pad($numero, 7, '0', STR_PAD_LEFT) . $digito;
-}
-
-// Na carteira 109 o nosso número tem 8 dígitos.
-function formatarNossoNumeroItau(int $numero): string
-{
-    return str_pad((string) $numero, 8, '0', STR_PAD_LEFT);
 }
 
 /**
@@ -115,12 +55,6 @@ function contaBancariaParaCobranca(PDO $pdo, ?int $formaPagamentoId): ?array
     return $conta ?: null;
 }
 
-/**
- * Monta a prévia da cobrança de uma parcela de contas a receber: o JSON no
- * formato do Itaú e a lista do que impede (pendencias) ou merece atenção
- * (avisos) antes de enviar. Não reserva nosso número nem grava nada — o
- * número mostrado é o próximo da sequência da conta.
- */
 // Parcela vencida sem boleto: o boleto sai com vencimento daqui a tantos
 // dias (o banco não registra boleto vencido). A parcela guarda a data
 // original — o atraso continua contando nos relatórios.
@@ -132,28 +66,6 @@ const DIAS_BOLETO_PARCELA_VENCIDA = 2;
  * dias de atraso (percentual diário, mensal ÷ 30 ou anual ÷ 360).
  * Retorna ['dias' => int, 'multa' => float, 'juros' => float, 'total' => float].
  */
-// Juros por dia (%) da conta; 0 = sem juros.
-function taxaJurosDiaConta(array $conta): float
-{
-    return match ($conta['juros_tipo'] ?? '05') {
-        '91' => (float) $conta['juros_percentual'],
-        '90' => (float) $conta['juros_percentual'] / 30,
-        '92' => (float) $conta['juros_percentual'] / 360,
-        default => 0.0,
-    };
-}
-
-/**
- * O Itaú recusa boleto cujo juros de um dia daria menos de R$ 0,01
- * ("Valor solicitado resultará em juros menor que R$0.01"). Retorna o
- * menor valor de boleto com os juros da conta (0 = conta sem juros).
- */
-function valorMinimoBoletoComJuros(array $conta): float
-{
-    $taxa = taxaJurosDiaConta($conta);
-    return $taxa > 0 ? ceil(0.01 / ($taxa / 100) * 100) / 100 : 0.0;
-}
-
 function encargosAtrasoParcela(array $conta, float $valor, string $vencimento, ?string $hoje = null): array
 {
     $hoje ??= date('Y-m-d');
@@ -162,16 +74,17 @@ function encargosAtrasoParcela(array $conta, float $valor, string $vencimento, ?
         return ['dias' => 0, 'multa' => 0.0, 'juros' => 0.0, 'total' => 0.0];
     }
     $multa = ($conta['multa_tipo'] ?? '03') === '02' ? round($valor * (float) $conta['multa_percentual'] / 100, 2) : 0.0;
-    $taxaDia = match ($conta['juros_tipo'] ?? '05') {
-        '91' => (float) $conta['juros_percentual'],
-        '90' => (float) $conta['juros_percentual'] / 30,
-        '92' => (float) $conta['juros_percentual'] / 360,
-        default => 0.0,
-    };
+    $taxaDia = taxaJurosDiaConta($conta);
     $juros = round($valor * $taxaDia / 100 * $dias, 2);
     return ['dias' => $dias, 'multa' => $multa, 'juros' => $juros, 'total' => round($multa + $juros, 2)];
 }
 
+/**
+ * Monta a prévia da cobrança de uma parcela de contas a receber: o JSON no
+ * formato do Itaú e a lista do que impede (pendencias) ou merece atenção
+ * (avisos) antes de enviar. Não reserva nosso número nem grava nada — o
+ * número mostrado é o próximo da sequência da conta.
+ */
 function previaCobrancaItau(PDO $pdo, int $contaReceberId): array
 {
     $pendencias = [];
@@ -290,11 +203,9 @@ function previaCobrancaItau(PDO $pdo, int $contaReceberId): array
         }
     }
 
-    // ---- desconto por pontualidade (códigos do Itaú: 01 = valor fixo até a
-    // data, 02 = percentual até a data)
+    // ---- desconto por pontualidade (vai ao banco até a data limite).
     // Parcela vencida perdeu o desconto por pontualidade.
     $pontualidade = $vencida ? null : descontoPontualidadeParcela($pdo, $parcela);
-    $desconto = blocoDescontoItau($pontualidade);
     if ($pontualidade) {
         if ($pontualidade['tipo'] !== 'valor') {
             $avisos[] = 'Desconto percentual usa o código 02, que a documentação do Itaú descreve como "percentual (mensal)". Confirme no sandbox se ele é aplicado como percentual simples sobre o título.';
@@ -323,81 +234,39 @@ function previaCobrancaItau(PDO $pdo, int $contaReceberId): array
 
     // ---- payload (montado mesmo com pendências, para dar para conferir)
     $valor = number_format((float) $parcela['valor'], 2, '.', '');
-    $diaSeguinte = date('Y-m-d', strtotime($parcela['data_vencimento'] . ' +1 day'));
 
-    $juros = ['codigo_tipo_juros' => $contaJuros['juros_tipo'] ?? '05'];
+    // Juros e multa: código do Itaú (ver tiposJurosItau / tiposMultaItau) e percentual.
+    $juros = ['codigo' => $contaJuros['juros_tipo'] ?? '05', 'percentual' => (float) ($conta['juros_percentual'] ?? 0)];
     // Valor pequeno demais para os juros da conta: o banco recusaria, então
     // este boleto sai sem juros (a multa, se houver, continua).
-    if ($juros['codigo_tipo_juros'] !== '05' && (float) $valor < valorMinimoBoletoComJuros($conta)) {
+    if ($juros['codigo'] !== '05' && (float) $valor < valorMinimoBoletoComJuros($conta)) {
         $avisos[] = 'Valor abaixo de ' . formatMoney(valorMinimoBoletoComJuros($conta)) . ': com os juros desta conta, o juro de um dia daria menos de R$ 0,01, que o Itaú não aceita — este boleto sai sem juros por atraso.';
-        $juros = ['codigo_tipo_juros' => '05'];
+        $juros['codigo'] = '05';
     }
-    if ($juros['codigo_tipo_juros'] !== '05') {
-        $juros['percentual_juros'] = number_format((float) $conta['juros_percentual'], 5, '.', '');
-        $juros['data_juros'] = $diaSeguinte;
-    }
-    $multa = ['codigo_tipo_multa' => $vencida ? '03' : ($conta['multa_tipo'] ?? '03')];
-    if ($multa['codigo_tipo_multa'] !== '03') {
-        $multa['percentual_multa'] = number_format((float) $conta['multa_percentual'], 5, '.', '');
-        $multa['data_multa'] = $diaSeguinte;
-    }
+    $multa = ['codigo' => $vencida ? '03' : ($conta['multa_tipo'] ?? '03'), 'percentual' => (float) ($conta['multa_percentual'] ?? 0)];
 
-    $logradouro = $endereco
-        ? trim(implode(', ', array_filter([$endereco['logradouro'], $endereco['numero'], $endereco['complemento']])))
-        : '';
-
-    $payload = [
-        'etapa_processo_boleto' => 'efetivacao',
-        'beneficiario' => [
-            'id_beneficiario' => $idBeneficiario ?? '',
+    // O pedido no formato do Itaú é montado na integração bancária.
+    $payload = itauMontarBoleto([
+        'conta' => $conta,
+        'instrumento' => $instrumento,
+        'nosso_numero' => (int) ($conta['proximo_nosso_numero'] ?? 0),
+        'valor' => (float) $valor,
+        'vencimento' => $parcela['data_vencimento'],
+        'pagador' => [
+            'nome' => $aluno['nome'] ?? '',
+            'cpf' => (string) ($aluno['cpf'] ?? ''),
+            'logradouro' => $endereco['logradouro'] ?? '',
+            'numero' => $endereco['numero'] ?? '',
+            'complemento' => $endereco['complemento'] ?? '',
+            'bairro' => $endereco['bairro'] ?? '',
+            'cidade' => $endereco['cidade'] ?? '',
+            'uf' => $endereco['uf'] ?? '',
+            'cep' => (string) ($endereco['cep'] ?? ''),
         ],
-        'dado_boleto' => [
-            'descricao_instrumento_cobranca' => $instrumento,
-            'tipo_boleto' => 'a vista',
-            'codigo_carteira' => $conta['itau_carteira'] ?? '109',
-            'forma_envio' => 'impressao',
-            'codigo_especie' => $conta['itau_especie'] ?? '04',
-            'valor_abatimento' => '0.00',
-            'data_emissao' => date('Y-m-d'),
-            'codigo_tipo_vencimento' => 3,
-            'valor_total_titulo' => $valor,
-            'pagador' => [
-                'pessoa' => [
-                    'nome_pessoa' => $aluno['nome'] ?? '',
-                    'tipo_pessoa' => [
-                        'codigo_tipo_pessoa' => 'F',
-                        'numero_cadastro_pessoa_fisica' => apenasDigitos((string) ($aluno['cpf'] ?? '')),
-                    ],
-                ],
-                'endereco' => [
-                    'nome_logradouro' => $logradouro,
-                    'nome_bairro' => $endereco['bairro'] ?? '',
-                    'nome_cidade' => $endereco['cidade'] ?? '',
-                    'sigla_UF' => strtoupper((string) ($endereco['uf'] ?? '')),
-                    'numero_CEP' => apenasDigitos((string) ($endereco['cep'] ?? '')),
-                ],
-            ],
-            'dados_individuais_boleto' => [[
-                'numero_nosso_numero' => formatarNossoNumeroItau((int) ($conta['proximo_nosso_numero'] ?? 0)),
-                'data_vencimento' => $parcela['data_vencimento'],
-                'valor_titulo' => $valor,
-            ]],
-            'juros' => $juros,
-            'multa' => $multa,
-            'desconto' => $desconto,
-        ],
-    ];
-    // Protesto automático (opcional na conta): o Itaú protesta sozinho N dias
-    // corridos depois do vencimento se não houver pagamento. De propósito,
-    // nada sobre protesto vai nas instruções impressas do boleto.
-    if (!empty($conta['protesto_ativo']) && (int) $conta['protesto_dias'] >= 1 && (int) $conta['protesto_dias'] <= 99) {
-        $payload['dado_boleto']['protesto'] = ['protesto' => true, 'quantidade_dias_protesto' => (int) $conta['protesto_dias']];
-    }
-    // Chave Pix da conta (opcional na API): vai em dados_qrcode.chave. Sem
-    // ela, o Itaú usa a chave do cadastro do beneficiário, se houver.
-    if ($instrumento === 'boleto_pix' && !empty($conta['chave_pix'])) {
-        $payload['dados_qrcode'] = ['chave' => trim($conta['chave_pix'])];
-    }
+        'juros' => $juros,
+        'multa' => $multa,
+        'desconto' => $pontualidade,
+    ]);
 
     return [
         'parcela' => $parcela,
@@ -406,89 +275,13 @@ function previaCobrancaItau(PDO $pdo, int $contaReceberId): array
         'instrumento' => $instrumento,
         'pendencias' => $pendencias,
         'avisos' => $avisos,
-        'payload' => limparTextoItau($payload),
+        'payload' => $payload,
     ];
 }
 
 // ---------------------------------------------------------------------
 // API do banco: OAuth 2.0 (client credentials) + certificado (mTLS)
 // ---------------------------------------------------------------------
-
-// Caminho do registro de boleto com Pix (bolecode), somado à URL base da
-// API cadastrada na conta.
-const ITAU_ENDPOINT_BOLETO_PIX = '/boletos-pix';
-
-// API Boleto com Pix (bolecode) em produção. A Cobrança v2 (cash_management)
-// registra só o boleto — o QR Code do Pix vem desta outra API, que pede as
-// permissões cob.write/cobv.write na aplicação do Itaú.
-const ITAU_URL_BOLETO_PIX_PRODUCAO = 'https://pix-pj.api.itau.com/recebimentos-pix/v1';
-
-// A aplicação tem a permissão do Boleto com Pix? (pelos escopos do token)
-function tokenPermiteBoletoPixItau(?array $token): bool
-{
-    return str_contains((string) ($token['escopos'] ?? ''), 'cobv.write');
-}
-
-// API de Cobrança v2 do Itaú (cash_management): registra boleto e bolecode
-// em <base>/boletos. A URL base da conta diz qual API a aplicação usa.
-function ehApiCobrancaV2Itau(array $conta): bool
-{
-    return str_contains((string) ($conta['api_url_base'] ?? ''), 'cash_management');
-}
-
-function endpointBoletoItau(array $conta): string
-{
-    return ehApiCobrancaV2Itau($conta) ? '/boletos' : ITAU_ENDPOINT_BOLETO_PIX;
-}
-
-/**
- * Ajusta o corpo ao que a Cobrança v2 valida (respostas de erro do banco):
- *  - etapa "simulacao" vira "validacao" (valida sem registrar);
- *  - valores (valor_*) só com números: 17 dígitos, 2 casas decimais
- *    (R$ 1,00 = "00000000000000100");
- *  - percentuais (percentual_*) só com números: 12 dígitos, 5 casas
- *    decimais (1% = "000000100000");
- *  - desconto_expresso obrigatório (false);
- *  - sem desconto, o bloco "desconto" não vai (lista vazia é recusada).
- */
-function adaptarCorpoCobrancaV2Itau(array $payload): array
-{
-    if (($payload['etapa_processo_boleto'] ?? '') === 'simulacao') {
-        $payload['etapa_processo_boleto'] = 'validacao';
-    }
-    $payload['dado_boleto']['desconto_expresso'] = false;
-    return numerosNoFormatoItau($payload);
-}
-
-/**
- * Valores e percentuais só com números, como a Cobrança v2 e o Boleto com
- * Pix validam: valor_* em 17 dígitos com 2 casas (R$ 0,50 =
- * "00000000000000050"), percentual_* em 12 dígitos com 5 casas (1% =
- * "000000100000"). Sem desconto, o bloco "desconto" não vai.
- */
-function numerosNoFormatoItau(array $payload): array
-{
-    if (isset($payload['dado_boleto']) && (($payload['dado_boleto']['desconto']['codigo_tipo_desconto'] ?? '00') === '00' || empty($payload['dado_boleto']['desconto']['descontos']))) {
-        unset($payload['dado_boleto']['desconto']);
-    }
-    $valores = function ($dados) use (&$valores) {
-        foreach ($dados as $chave => $valor) {
-            if (is_array($valor)) {
-                $dados[$chave] = $valores($valor);
-            } elseif (is_string($chave) && str_starts_with($chave, 'valor_') && preg_match('/^\d+(\.\d{1,2})?$/', (string) $valor)) {
-                $dados[$chave] = str_pad((string) (int) round((float) $valor * 100), 17, '0', STR_PAD_LEFT);
-            } elseif (is_string($chave) && str_starts_with($chave, 'percentual_') && preg_match('/^\d+(\.\d{1,5})?$/', (string) $valor)) {
-                $dados[$chave] = str_pad((string) (int) round((float) $valor * 100000), 12, '0', STR_PAD_LEFT);
-            }
-        }
-        return $dados;
-    };
-    return $valores($payload);
-}
-
-// O firewall do Itaú (CloudFront) responde 403 "Request blocked" a
-// requisições sem User-Agent — e o cURL do PHP não manda um por padrão.
-const ITAU_USER_AGENT = 'UniPHD/1.0';
 
 function pastaCertificadosConta(int $contaId): string
 {
@@ -584,21 +377,6 @@ function pendenciasApiConta(array $conta): array
     return $faltando;
 }
 
-// Com certificado instalado ele é sempre enviado (também no sandbox, onde
-// é opcional): assim o teste já valida o par antes da produção.
-function aplicarCertificadoItau($curl, array $conta): void
-{
-    if (!temCertificadoApi($conta)) {
-        return;
-    }
-    curl_setopt($curl, CURLOPT_SSLCERT, $conta['api_certificado_arquivo']);
-    curl_setopt($curl, CURLOPT_SSLKEY, $conta['api_chave_arquivo']);
-    $senhaChave = descriptografar($conta['api_chave_senha_cripto']);
-    if ($senhaChave !== null && $senhaChave !== '') {
-        curl_setopt($curl, CURLOPT_SSLKEYPASSWD, $senhaChave);
-    }
-}
-
 /**
  * Pede (ou reaproveita do cache) o access_token OAuth 2.0 da conta. O
  * token é guardado cifrado e renovado um minuto antes de expirar, para não
@@ -624,40 +402,11 @@ function obterTokenItau(PDO $pdo, array $conta, bool $forcarNovo = false): array
         return ['ok' => false, 'token' => null, 'mensagem' => 'Não foi possível ler o client_secret salvo. Digite-o de novo na conta bancária.'];
     }
 
-    $curl = curl_init($conta['api_url_token']);
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query([
-            'grant_type' => 'client_credentials',
-            'client_id' => $conta['api_client_id'],
-            'client_secret' => $clientSecret,
-        ]),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'],
-        CURLOPT_USERAGENT => ITAU_USER_AGENT,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_CONNECTTIMEOUT => 10,
-    ]);
-    aplicarCertificadoItau($curl, $conta);
-
-    $inicio = microtime(true);
-    $resposta = curl_exec($curl);
-    $erroCurl = curl_error($curl);
-    $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    curl_close($curl);
-    registrarChamadaBanco($pdo, $conta, 'token', 'POST', $conta['api_url_token'], ['grant_type' => 'client_credentials', 'client_id' => $conta['api_client_id']],
-        $resposta === false ? null : $status, $resposta === false ? null : $resposta, null, (int) ((microtime(true) - $inicio) * 1000),
-        $resposta === false ? 'Falha de conexão: ' . $erroCurl : '');
-
-    if ($resposta === false) {
-        return ['ok' => false, 'token' => null, 'mensagem' => 'Falha de conexão com o banco: ' . $erroCurl];
+    $pedido = itauPedirToken($conta, $clientSecret, contextoItau($pdo, $conta));
+    if (!$pedido['ok']) {
+        return ['ok' => false, 'token' => null, 'mensagem' => $pedido['mensagem']];
     }
-
-    $json = json_decode((string) $resposta, true);
-    if ($status !== 200 || empty($json['access_token'])) {
-        $detalhe = $json['error_description'] ?? $json['message'] ?? $json['error'] ?? mb_substr(trim(strip_tags((string) $resposta)), 0, 150);
-        return ['ok' => false, 'token' => null, 'mensagem' => "O banco recusou (HTTP {$status}): {$detalhe}"];
-    }
+    $json = $pedido['json'];
 
     $expiraEm = date('Y-m-d H:i:s', time() + max(60, (int) ($json['expires_in'] ?? 300)));
     $stmt = $pdo->prepare('UPDATE contas_bancarias SET api_token_cripto = ?, api_token_expira_em = ? WHERE id = ?');
@@ -669,45 +418,6 @@ function obterTokenItau(PDO $pdo, array $conta, bool $forcarNovo = false): array
             . ($escopos !== null ? ' Permissões (escopos) da aplicação: ' . ($escopos ?: 'nenhuma') . '.' : '')];
 }
 
-// Boleto de exemplo da documentação do Itaú. O sandbox não valida dados de
-// verdade: só responde aos cenários já mapeados (este é um deles) e devolve
-// "Cenário de teste não mapeado" para qualquer outro conteúdo.
-const ITAU_EXEMPLO_SANDBOX = [
-    'etapa_processo_boleto' => 'efetivacao',
-    'beneficiario' => ['id_beneficiario' => '150000052061'],
-    'dado_boleto' => [
-        'descricao_instrumento_cobranca' => 'boleto_pix',
-        'tipo_boleto' => 'a vista',
-        'codigo_carteira' => '109',
-        'codigo_especie' => '01',
-        'valor_total_titulo' => '1234.56',
-        'pagador' => [
-            'pessoa' => [
-                'nome_pessoa' => 'João da Silva',
-                'tipo_pessoa' => ['codigo_tipo_pessoa' => 'F', 'numero_cadastro_pessoa_fisica' => '12345678901'],
-            ],
-            'endereco' => [
-                'nome_logradouro' => 'Rua das Flores',
-                'nome_bairro' => 'Centro',
-                'nome_cidade' => 'São Paulo',
-                'sigla_UF' => 'SP',
-                'numero_CEP' => '01310100',
-            ],
-        ],
-        'dados_individuais_boleto' => [[
-            'numero_nosso_numero' => '12345678',
-            'data_vencimento' => '2026-12-31',
-            'valor_titulo' => '1234.56',
-        ]],
-    ],
-];
-
-/**
- * POST do JSON no endpoint de boleto + Pix da conta. Só fala com o banco:
- * não grava nada.
- * Retorna ['ok' => bool, 'status' => int, 'mensagem' => string,
- * 'requisicao' => array, 'resposta' => mixed].
- */
 /* ---------------- Auditoria das chamadas ao banco ---------------- */
 
 /**
@@ -880,25 +590,6 @@ function buscarChamadasBanco(PDO $pdo, int $contaId, array $filtros, int $pagina
     return ['itens' => $itens, 'total' => $total, 'pagina' => $pagina, 'total_paginas' => max(1, (int) ceil($total / $porPagina))];
 }
 
-function nossoNumeroDaChamadaBanco(array $chamada): ?int
-{
-    // id_boleto = agência (4) + conta (7) + DAC (1) + carteira (3) + nosso número.
-    if (preg_match('~/boletos/(\d{23,})(?:/|$)~', (string) $chamada['url'], $m)) {
-        return (int) substr($m[1], 15);
-    }
-    // Consultas: GET /boletos?...&nosso_numero=...
-    if (preg_match('~[?&]nosso_numero=(\d+)~', (string) $chamada['url'], $m)) {
-        return (int) $m[1] ?: null;
-    }
-    if (in_array($chamada['operacao'], ['registro_boleto', 'validacao_boleto'], true) && $chamada['requisicao']) {
-        $corpo = json_decode($chamada['requisicao'], true);
-        $corpo = $corpo['data'] ?? $corpo;
-        $numero = $corpo['dado_boleto']['dados_individuais_boleto'][0]['numero_nosso_numero'] ?? null;
-        return $numero !== null && (int) $numero > 0 ? (int) $numero : null;
-    }
-    return null;
-}
-
 // Rótulos das operações na tela de auditoria.
 function operacoesChamadaBanco(): array
 {
@@ -924,195 +615,14 @@ function operacoesChamadaBanco(): array
 }
 
 /**
- * Escopos (permissões) liberados para a aplicação: vêm no campo "scope" da
- * resposta do token ou, se não vierem, dentro do próprio token (JWT, parte
- * do meio em base64). Só leitura, para diagnóstico — nada é validado aqui.
- * Retorna o texto dos escopos, '' se o token não traz nenhum, ou null se
- * não deu para ler.
+ * POST do JSON no endpoint de boleto + Pix da conta (itauEnviarBoleto, na
+ * integração bancária). Só fala com o banco: não grava nada.
+ * Retorna ['ok' => bool, 'status' => int, 'mensagem' => string,
+ * 'requisicao' => array, 'resposta' => mixed, 'sem_permissao_pix' => bool].
  */
-function escoposTokenItau(array $respostaToken): ?string
-{
-    if (isset($respostaToken['scope'])) {
-        return trim(is_array($respostaToken['scope']) ? implode(' ', $respostaToken['scope']) : (string) $respostaToken['scope']);
-    }
-    $partes = explode('.', (string) ($respostaToken['access_token'] ?? ''));
-    if (count($partes) !== 3) {
-        return null;
-    }
-    $dados = json_decode((string) base64_decode(strtr($partes[1], '-_', '+/')), true);
-    if (!is_array($dados)) {
-        return null;
-    }
-    $escopo = $dados['scope'] ?? $dados['scp'] ?? null;
-    if ($escopo === null) {
-        return '';
-    }
-    return trim(is_array($escopo) ? implode(' ', $escopo) : (string) $escopo);
-}
-
-/**
- * Identificador de correlação exigido pelo Itaú em toda chamada: UUID v4
- * com hífens (a especificação valida com regex 8-4-4-4-12).
- */
-function correlacaoItau(): string
-{
-    $b = random_bytes(16);
-    $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
-    $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
-    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
-}
-
-/**
- * A API de Boleto com Pix recusa textos com caracteres especiais
- * ([ : < > & ; ' " ` ( ) # * / | ü) e com as palavras http, javascript e
- * alert. Limpa todos os textos do JSON (nomes, endereço...) antes do envio;
- * datas e valores não têm esses caracteres e passam iguais.
- */
-function limparTextoItau($valor)
-{
-    if (is_array($valor)) {
-        return array_map('limparTextoItau', $valor);
-    }
-    if (!is_string($valor)) {
-        return $valor;
-    }
-    $texto = str_replace(['ü', 'Ü'], ['u', 'U'], $valor);
-    $texto = preg_replace('/https?|javascript|alert/i', '', $texto);
-    $texto = preg_replace('~[\[\]:<>&;\'"`()#*/|,\\\\]~u', ' ', $texto);
-    return trim(preg_replace('/\s{2,}/u', ' ', $texto));
-}
-
 function enviarBoletoPixItau(PDO $pdo, array $conta, array $payload): array
 {
-    $payload = limparTextoItau($payload);
-    $falha = fn (string $mensagem) => ['ok' => false, 'status' => 0, 'mensagem' => $mensagem, 'requisicao' => $payload, 'resposta' => null];
-
-    if (!$conta['api_url_base']) {
-        return $falha('Falta a URL base da API na conta bancária.');
-    }
-    // Qual API do Itaú a aplicação usa, pela URL base da conta:
-    //  - Cobrança v2 (cash_management, escopo cash_management/emissaocobranca.write):
-    //    POST <base>/boletos, corpo dentro de "data" com codigo_canal_operacao;
-    //  - Boleto com Pix (recebimentos-pix, escopos cob.write/cobv.write):
-    //    POST <base>/boletos-pix, corpo solto.
-    $baseApi = rtrim($conta['api_url_base'], '/');
-    $endpoint = endpointBoletoItau($conta);
-    $v2 = ehApiCobrancaV2Itau($conta);
-    // Boleto + Pix numa conta da Cobrança v2: se a aplicação já tem a
-    // permissão do Boleto com Pix, vai para a API dele (que devolve o QR
-    // Code); senão segue na v2, que registra só o boleto.
-    $tokenInicial = $v2 ? obterTokenItau($pdo, $conta) : null;
-    $querPix = ($payload['dado_boleto']['descricao_instrumento_cobranca'] ?? '') === 'boleto_pix';
-    $semPermissaoPix = $v2 && $querPix && !tokenPermiteBoletoPixItau($tokenInicial);
-    if ($v2 && $querPix && $conta['api_ambiente'] === 'producao' && tokenPermiteBoletoPixItau($tokenInicial)) {
-        $baseApi = ITAU_URL_BOLETO_PIX_PRODUCAO;
-        $endpoint = ITAU_ENDPOINT_BOLETO_PIX;
-        $v2 = false;
-        // O Boleto com Pix também só aceita números nos valores.
-        $payload = numerosNoFormatoItau($payload);
-    }
-    $corpos = [$payload];
-    if ($v2) {
-        $comCanal = ['codigo_canal_operacao' => 'API'] + adaptarCorpoCobrancaV2Itau($payload);
-        // Se o banco não entender o envelope (400 de corpo/parse), tenta uma
-        // vez sem ele — com 400 nada foi registrado, repetir não duplica.
-        $corpos = [['data' => $comCanal], $comCanal];
-    }
-
-    foreach ($corpos as $indiceCorpo => $corpo) {
-        // Token guardado ainda no prazo, mas recusado pelo banco (HTTP 401 —
-        // revogado, trocado no portal do Itaú...): pede um novo e tenta de novo
-        // uma vez. Com 401 o banco não processou nada, então repetir é seguro.
-        for ($tentativa = 1; $tentativa <= 2; $tentativa++) {
-            $token = obterTokenItau($pdo, $conta, $tentativa > 1);
-            if (!$token['ok']) {
-                return $falha('Não foi possível obter o token: ' . $token['mensagem']);
-            }
-
-            $curl = curl_init($baseApi . $endpoint);
-            // Guarda os cabeçalhos da resposta: quando o portão do Itaú (AWS)
-            // recusa, o motivo vem em x-amzn-ErrorType, não no corpo.
-            $cabecalhosResposta = [];
-            $correlacao = correlacaoItau();
-            curl_setopt($curl, CURLOPT_HEADERFUNCTION, function ($c, $linha) use (&$cabecalhosResposta) {
-                if (str_contains($linha, ':')) {
-                    [$nome, $valor] = explode(':', $linha, 2);
-                    $cabecalhosResposta[strtolower(trim($nome))] = trim($valor);
-                }
-                return strlen($linha);
-            });
-            curl_setopt_array($curl, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($corpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                CURLOPT_HTTPHEADER => [
-                    'Content-Type: application/json',
-                    'Accept: application/json',
-                    'Authorization: Bearer ' . $token['token'],
-                    'x-itau-apikey: ' . $conta['api_client_id'],
-                    'x-itau-correlationID: ' . $correlacao,
-                ],
-                CURLOPT_USERAGENT => ITAU_USER_AGENT,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 30,
-                CURLOPT_CONNECTTIMEOUT => 10,
-            ]);
-            aplicarCertificadoItau($curl, $conta);
-
-            $inicio = microtime(true);
-            $resposta = curl_exec($curl);
-            $erroCurl = curl_error($curl);
-            $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-            curl_close($curl);
-            $etapa = $corpo['data']['etapa_processo_boleto'] ?? $corpo['etapa_processo_boleto'] ?? '';
-            registrarChamadaBanco($pdo, $conta, in_array($etapa, ['validacao', 'simulacao'], true) ? 'validacao_boleto' : 'registro_boleto', 'POST',
-                $baseApi . $endpoint, $corpo, $resposta === false ? null : $status, $resposta === false ? null : $resposta,
-                $correlacao, (int) ((microtime(true) - $inicio) * 1000), $resposta === false ? 'Falha de conexão: ' . $erroCurl : '');
-
-            if ($resposta === false) {
-                return $falha('Falha de conexão com o banco: ' . $erroCurl);
-            }
-            if ($status !== 401) {
-                break;
-            }
-        }
-        $naoEntendeuCorpo = $status === 400 && preg_match('/parse|body|corpo da requisi/i', (string) $resposta);
-        if (!$naoEntendeuCorpo || $indiceCorpo === count($corpos) - 1) {
-            break;
-        }
-    }
-    $payload = $corpo;
-
-    $json = json_decode((string) $resposta, true);
-    $ok = $status >= 200 && $status < 300;
-    $mensagem = $ok ? "O banco aceitou (HTTP {$status})." : "O banco recusou (HTTP {$status}).";
-    if (!$ok) {
-        // Diagnóstico: tipo de erro do portão do Itaú, código da requisição
-        // (para chamado no banco), nosso correlationID e as permissões do token.
-        $detalhes = array_filter([
-            !empty($cabecalhosResposta['x-amzn-errortype']) ? 'tipo: ' . explode(':', $cabecalhosResposta['x-amzn-errortype'])[0] : null,
-            !empty($cabecalhosResposta['x-amzn-requestid']) ? 'requisição no banco: ' . $cabecalhosResposta['x-amzn-requestid'] : null,
-            'correlationID: ' . $correlacao,
-            ($token['escopos'] ?? null) !== null ? 'permissões do token: ' . ($token['escopos'] ?: 'nenhuma') : null,
-        ]);
-        $mensagem .= ' — ' . implode(' · ', $detalhes);
-        if ($status === 403) {
-            $mensagem .= $v2
-                ? '. A aplicação entrou, mas não tem acesso a esta API: a Cobrança v2 pede a permissão cash_management/emissaocobranca.write.'
-                : '. A aplicação entrou, mas não tem acesso a esta API: o Boleto com Pix (recebimentos-pix) pede as permissões cob.write e cobv.write.'
-                    . (str_contains((string) ($token['escopos'] ?? ''), 'cash_management/emissaocobranca.write')
-                        ? ' Sua aplicação tem a da Cobrança v2: troque a URL base da conta para https://api.itau.com.br/cash_management/v2.' : '');
-        }
-    }
-    return [
-        'ok' => $ok,
-        'status' => $status,
-        'mensagem' => $mensagem,
-        'requisicao' => $payload,
-        'resposta' => $json ?? mb_substr(trim(strip_tags((string) $resposta)), 0, 500),
-        // Pediu boleto + Pix, mas a aplicação não tem a permissão do Pix:
-        // o banco registra só o boleto.
-        'sem_permissao_pix' => $semPermissaoPix,
-    ];
+    return itauEnviarBoleto($conta, $payload, contextoItau($pdo, $conta));
 }
 
 /**
@@ -1240,40 +750,6 @@ function dadosBoletoParcela(PDO $pdo, int $contaReceberId): ?array
     ];
 }
 
-// Desconto por pontualidade no formato do Itaú: 00 = sem desconto,
-// 01 = valor fixo até a data, 02 = percentual até a data.
-function blocoDescontoItau(?array $pontualidade): array
-{
-    if (!$pontualidade) {
-        return ['codigo_tipo_desconto' => '00'];
-    }
-    $item = ['data_desconto' => $pontualidade['data_limite']];
-    if ($pontualidade['tipo'] === 'valor') {
-        $item['valor_desconto'] = number_format($pontualidade['desconto'], 2, '.', '');
-        return ['codigo_tipo_desconto' => '01', 'descontos' => [$item]];
-    }
-    $item['percentual_desconto'] = number_format($pontualidade['percentual'], 5, '.', '');
-    return ['codigo_tipo_desconto' => '02', 'descontos' => [$item]];
-}
-
-/**
- * Desconto de um bloco no formato do Itaú (o gravado no boleto ou o que
- * iria agora), para mostrar e comparar: null = sem desconto; senão
- * ['tipo' => 'valor'|'percentual', 'valor' => float, 'data' => 'Y-m-d'].
- */
-function descontoDoBlocoItau(?array $bloco): ?array
-{
-    $item = $bloco['descontos'][0] ?? null;
-    $codigo = (string) ($bloco['codigo_tipo_desconto'] ?? '00');
-    if (!$item || !in_array($codigo, ['01', '02'], true)) {
-        return null;
-    }
-    $numero = fn ($v) => ctype_digit((string) $v) && strlen((string) $v) > 10 ? (int) $v / 100 : (float) $v;
-    return $codigo === '01'
-        ? ['tipo' => 'valor', 'valor' => round($numero($item['valor_desconto'] ?? 0), 2), 'data' => (string) ($item['data_desconto'] ?? '')]
-        : ['tipo' => 'percentual', 'valor' => round((float) ($item['percentual_desconto'] ?? 0), 5), 'data' => (string) ($item['data_desconto'] ?? '')];
-}
-
 // ---------------------------------------------------------------------
 // Tarifas do banco: quanto a conta cobra por boleto emitido, pago (liquidado),
 // baixado ou alterado (configurado na conta bancária). Cada ocorrência fica
@@ -1314,13 +790,6 @@ function registrarTarifaBanco(PDO $pdo, ?array $conta, string $tipo, ?int $conta
 // número (8). O banco responde 204 quando aceita.
 // ---------------------------------------------------------------------
 
-function idBoletoItau(array $conta, int $nossoNumero): ?string
-{
-    $beneficiario = idBeneficiarioItau($conta);
-    $carteira = apenasDigitos((string) ($conta['itau_carteira'] ?? '')) ?: '109';
-    return $beneficiario ? $beneficiario . str_pad($carteira, 3, '0', STR_PAD_LEFT) . formatarNossoNumeroItau($nossoNumero) : null;
-}
-
 // Cobrança registrada (no banco e em aberto) da parcela, com a conta dela.
 function cobrancaRegistradaParcela(PDO $pdo, int $contaReceberId): ?array
 {
@@ -1338,73 +807,28 @@ function cobrancaRegistradaParcela(PDO $pdo, int $contaReceberId): ?array
     return $cobranca;
 }
 
+// Instrução (baixa, valor, vencimento...) sobre o boleto registrado da cobrança.
 function instrucaoBoletoItau(PDO $pdo, array $cobranca, string $instrucao, array $corpo, string $operacao): array
 {
     $conta = $cobranca['conta'];
-    $idBoleto = $conta ? idBoletoItau($conta, (int) $cobranca['nosso_numero']) : null;
-    if (!$idBoleto) {
+    if (!$conta) {
         return ['ok' => false, 'status' => 0, 'mensagem' => 'Confira agência, conta e dígito da conta bancária.', 'resposta' => null];
     }
-    // As instruções (baixa, valor, vencimento...) ficam na Cobrança v2
-    // (cash_management): no endereço escolhido na conta bancária ou, sem
-    // escolha, no da URL base da conta (como era antes).
-    $base = !empty($conta['itau_url_instrucoes']) && isset(urlsInstrucoesItau()[$conta['itau_url_instrucoes']])
-        ? $conta['itau_url_instrucoes']
-        : (ehApiCobrancaV2Itau($conta) ? rtrim($conta['api_url_base'], '/') : 'https://api.itau.com.br/cash_management/v2');
     contextoChamadaBanco(['conta_receber_id' => (int) $cobranca['conta_receber_id']]);
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'PATCH', '/boletos/' . $idBoleto . '/' . $instrucao, $corpo, $base, $operacao);
-    // 204 = feito. 200 com "Aguardando aprovação" = o banco guardou a
-    // instrução, mas ela só vale depois que alguém da empresa aprovar no
-    // Itaú (conforme a configuração da conta).
-    $texto = is_array($resultado['resposta']) ? json_encode($resultado['resposta'], JSON_UNESCAPED_UNICODE) : (string) $resultado['resposta'];
-    $resultado['aguardando_aprovacao'] = $resultado['ok'] && mb_stripos($texto, 'aguardando aprova') !== false;
-    return $resultado;
+    return itauInstrucaoBoleto($conta, (int) $cobranca['nosso_numero'], $instrucao, $corpo, $operacao, contextoItau($pdo, $conta));
 }
-
-// Endereços possíveis para as instruções de boleto (PATCH
-// /boletos/{id_boleto}/baixa e demais) — escolhidos na conta bancária.
-function urlsInstrucoesItau(): array
-{
-    return [
-        'https://api.itau.com.br/cash_management/v2' => 'api.itau.com.br (o que o sistema usava)',
-        'https://api.gateway.itau.com.br/cash_management/v2' => 'api.gateway.itau.com.br (indicado pelo Itaú)',
-    ];
-}
-
-const AVISO_APROVACAO_ITAU ='Atenção: o Itaú deixou a instrução aguardando aprovação — ela só vale depois de aprovada no internet banking/app do Itaú (área de cobrança).';
 
 /**
- * O que o Itaú tem registrado de um boleto (GET /boletos?id_beneficiario=
- * &nosso_numero=&view=full): situação, valor, vencimento, baixa, pagamentos
- * e o histórico de operações do próprio banco. Serve para conferir se uma
- * instrução aceita (204) foi mesmo aplicada.
+ * O que o Itaú tem registrado de um boleto (itauConsultarBoleto). Serve para
+ * conferir se uma instrução aceita (204) foi mesmo aplicada.
  * Retorna ['ok' => bool, 'mensagem' => string, 'boleto' => ?array].
  */
-// Consulta de boletos fica em outra API do Itaú (boletoscash), com os
-// escopos boletoscash-boletos-consulta_titulo / boletoscash-boleto.read.
-const ITAU_URL_CONSULTA_BOLETO = 'https://secure.api.cloud.itau.com.br/boletoscash/v2';
-
 function consultarBoletoItau(PDO $pdo, array $conta, int $nossoNumero, ?int $contaReceberId = null): array
 {
-    $idBeneficiario = idBeneficiarioItau($conta);
-    if (!$idBeneficiario) {
-        return ['ok' => false, 'mensagem' => 'Confira agência, conta e dígito da conta bancária.', 'boleto' => null];
-    }
-    $base = $conta['api_ambiente'] === 'producao' ? ITAU_URL_CONSULTA_BOLETO : rtrim((string) $conta['api_url_base'], '/');
     if ($contaReceberId) {
         contextoChamadaBanco(['conta_receber_id' => $contaReceberId]);
     }
-    $r = chamarApiNotificacoesItau($pdo, $conta, 'GET', '/boletos?' . http_build_query([
-        'id_beneficiario' => $idBeneficiario,
-        'codigo_carteira' => apenasDigitos((string) ($conta['itau_carteira'] ?? '')) ?: '109',
-        'nosso_numero' => formatarNossoNumeroItau($nossoNumero),
-    ]), null, $base, 'consulta_boleto');
-    if (!$r['ok']) {
-        return ['ok' => false, 'mensagem' => $r['mensagem'] . ($r['status'] === 403 ? ' (a aplicação pode não ter a permissão de consulta de boletos — peça ao Itaú)' : ''), 'boleto' => null];
-    }
-    $lista = is_array($r['resposta']) ? ($r['resposta']['data'] ?? []) : [];
-    $boleto = is_array($lista) && $lista ? (array_is_list($lista) ? $lista[0] : $lista) : null;
-    return ['ok' => true, 'mensagem' => $boleto ? '' : 'O Itaú não encontrou este boleto.', 'boleto' => $boleto];
+    return itauConsultarBoleto($conta, $nossoNumero, contextoItau($pdo, $conta));
 }
 
 /**

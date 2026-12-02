@@ -1,50 +1,30 @@
 <?php
 
-// Certificado do Itaú (mTLS): emissão de um novo e aviso de vencimento.
+// Certificado do banco (mTLS), lado do sistema: emissão de um novo e aviso
+// de vencimento.
+// A conversa com o Itaú (CSR, pedido, leitura da resposta) fica na
+// integração bancária (itauGerarChaveCsr, itauSolicitarCertificado); aqui
+// ficam os arquivos, a conta bancária e os avisos.
 //
-// Pelo manual do Itaú ("Obter Certificado e Solicitar Access Token"): o
-// certificado vale 365 dias e o Itaú orienta emitir um novo 30 dias antes.
-// A emissão é POST https://sts.itau.com.br/seguranca/v1/certificado/solicitacao
-// com o CSR (texto) no corpo e um "token temporário" (enviado por e-mail pela
-// implantação do Itaú, vale 7 dias) como Bearer. A resposta traz na 1ª linha
-// "Secret: <novo client_secret>" e, em seguida, o certificado (PEM).
-//
-// Renovação (sem token temporário): a mesma chamada com o access_token normal
-// e o certificado atual — o token temporário do manual é o da primeira
-// emissão, quando ainda não há certificado para obter access_token. Se o Itaú
-// recusar (ou o certificado já venceu), nada muda e o administrador é avisado
-// para pedir o token temporário e usar "Gerar certificado novo".
+// Renovação automática: com o access_token normal e o certificado atual.
+// Se o Itaú recusar (ou o certificado já venceu), nada muda e o
+// administrador é avisado para pedir o token temporário e usar "Gerar
+// certificado novo".
 
-const ITAU_URL_CERTIFICADO = 'https://sts.itau.com.br/seguranca/v1/certificado/solicitacao';
 const DIAS_RENOVACAO_CERTIFICADO = 30;
 // Avisos de vencimento (dias que faltam); 0 = venceu.
 const AVISOS_VENCIMENTO_CERTIFICADO = [30, 15, 7, 1, 0];
 
-/**
- * Chave privada nova + CSR no formato do manual do Itaú:
- * CN = client_id, OU = nome da empresa, L = cidade (sem acento), ST = UF, C = BR,
- * RSA 2048, SHA-512.
- */
+// Chave privada nova + CSR, com os dados da empresa (Configurações › Empresa).
 function gerarChaveCsrItau(PDO $pdo, array $conta): array
 {
     $config = buscarConfiguracoes($pdo);
-    $semAcento = fn (string $t) => trim(preg_replace('/[^A-Za-z0-9 .-]/', '', (string) iconv('UTF-8', 'ASCII//TRANSLIT', $t)));
-    $dn = [
-        'commonName' => (string) $conta['api_client_id'],
-        'organizationalUnitName' => $semAcento($config['empresa_nome_fantasia'] ?: ($config['empresa_razao_social'] ?: ($config['nome_sistema'] ?? 'Empresa'))) ?: 'Empresa',
-        'localityName' => $semAcento((string) ($config['empresa_cidade'] ?? '')) ?: 'Sao Paulo',
-        'stateOrProvinceName' => strtoupper($semAcento((string) ($config['empresa_uf'] ?? ''))) ?: 'SP',
-        'countryName' => 'BR',
-    ];
-    $chave = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-    if (!$chave) {
-        throw new RuntimeException('Não foi possível gerar a chave privada (OpenSSL do servidor).');
-    }
-    $csr = openssl_csr_new($dn, $chave, ['digest_alg' => 'sha512']);
-    if (!$csr || !openssl_csr_export($csr, $csrPem) || !openssl_pkey_export($chave, $chavePem)) {
-        throw new RuntimeException('Não foi possível gerar o pedido de certificado (CSR).');
-    }
-    return ['chave' => $chavePem, 'csr' => $csrPem];
+    return itauGerarChaveCsr(
+        (string) $conta['api_client_id'],
+        (string) ($config['empresa_nome_fantasia'] ?: ($config['empresa_razao_social'] ?: ($config['nome_sistema'] ?? 'Empresa'))),
+        (string) ($config['empresa_cidade'] ?? ''),
+        (string) ($config['empresa_uf'] ?? '')
+    );
 }
 
 /**
@@ -87,27 +67,12 @@ function solicitarCertificadoItau(PDO $pdo, array $conta, ?string $tokenTemporar
         return $falha($e->getMessage());
     }
 
-    $correlacao = correlacaoItau();
-    $curl = curl_init(ITAU_URL_CERTIFICADO);
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $par['csr'],
-        CURLOPT_HTTPHEADER => ['Content-Type: text/plain', 'Authorization: Bearer ' . $bearer, 'x-itau-correlationID: ' . $correlacao],
-        CURLOPT_USERAGENT => ITAU_USER_AGENT,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 60,
-        CURLOPT_CONNECTTIMEOUT => 15,
-    ]);
     // Renovação automática vai com o certificado atual; com o token
     // temporário (como no manual) o certificado pode já ter vencido.
-    if ($tokenTemporario === null) {
-        aplicarCertificadoItau($curl, $conta);
-    }
-    $inicio = microtime(true);
-    $resposta = curl_exec($curl);
-    $erroCurl = curl_error($curl);
-    $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    curl_close($curl);
+    $envio = itauSolicitarCertificado($par['csr'], $bearer, $tokenTemporario === null, contextoItau($pdo, $conta));
+    $resposta = $envio['resposta'];
+    $erroCurl = $envio['erro'];
+    $status = $envio['status'];
     $corpo = $resposta === false ? '' : (string) $resposta;
 
     // Antes de tudo: guarda a resposta e a chave nova cifradas. Se algo
@@ -116,25 +81,16 @@ function solicitarCertificadoItau(PDO $pdo, array $conta, ?string $tokenTemporar
     if ($status >= 200 && $status < 300 && $corpo !== '') {
         @file_put_contents($pasta . '/emissao_' . date('Ymd_His') . '.cifrado', criptografar(json_encode(['resposta' => $corpo, 'chave' => $par['chave']])));
     }
-    $semSegredo = preg_replace('/(Secret\s*:\s*)\S+/i', '$1***', $corpo);
-    registrarChamadaBanco($pdo, $conta, 'emissao_certificado', 'POST', ITAU_URL_CERTIFICADO,
-        $tokenTemporario === null ? 'CSR (renovação automática)' : 'CSR (com token temporário)', $resposta === false ? null : $status,
-        mb_substr((string) $semSegredo, 0, 2000), $correlacao, (int) ((microtime(true) - $inicio) * 1000),
-        $resposta === false ? 'Falha de conexão: ' . $erroCurl : '');
 
     if ($resposta === false) {
         return $falha('Falha de conexão com o Itaú: ' . $erroCurl);
     }
-    if ($status < 200 || $status >= 300) {
-        $json = json_decode($corpo, true);
-        $detalhe = is_array($json) ? ($json['message'] ?? $json['mensagem'] ?? $json['error_description'] ?? '') : mb_substr(trim(strip_tags($corpo)), 0, 160);
-        return $falha("O Itaú recusou a emissão (HTTP {$status})" . ($detalhe ? ': ' . $detalhe : '') . '.');
+    $emitido = itauLerCertificadoEmitido($corpo, $status);
+    if ($emitido['erro'] !== null) {
+        return $falha($emitido['erro'] . ($emitido['certificado'] === null && $status >= 200 && $status < 300 ? ' A resposta ficou guardada (cifrada) na pasta do certificado.' : ''));
     }
-    if (!preg_match('/-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/s', $corpo, $m)) {
-        return $falha('O Itaú respondeu, mas sem o certificado. A resposta ficou guardada (cifrada) na pasta do certificado.');
-    }
-    $certificadoPem = $m[0] . "\n";
-    $secret = preg_match('/Secret\s*:\s*(\S+)/i', $corpo, $s) ? $s[1] : null;
+    $certificadoPem = $emitido['certificado'];
+    $secret = $emitido['secret'];
 
     $x509 = @openssl_x509_read($certificadoPem);
     if (!$x509 || !openssl_x509_check_private_key($x509, $par['chave'])) {

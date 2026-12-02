@@ -325,6 +325,9 @@ $menus = [
             <a href="/financeiro/contas_receber/recibo.php?id=<?= $reciboId ?>" target="_blank" class="btn btn-sm btn-brand ms-auto"><i class="bi bi-printer"></i> Imprimir recibo</a>
         </div>
     <?php endif; ?>
+    <?php if (usuarioEhAdmin() && ($problemaBanco = problemaIntegracaoBancaria())): ?>
+        <div class="alert alert-danger py-2"><i class="bi bi-exclamation-octagon"></i> <?= e($problemaBanco) ?></div>
+    <?php endif; ?>
     <?php foreach (getFlashes() as $flash): ?>
         <div class="alert alert-<?= e($flash['tipo']) ?> alert-dismissible fade show" role="alert">
             <?= e($flash['mensagem']) ?>

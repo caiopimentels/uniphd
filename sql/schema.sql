@@ -379,7 +379,8 @@ CREATE TABLE contas_bancarias (
     conta VARCHAR(20) NOT NULL,
     conta_digito VARCHAR(2) DEFAULT NULL,
     chave_pix VARCHAR(77) DEFAULT NULL,
-    integracao ENUM('nenhuma', 'itau') NOT NULL DEFAULT 'nenhuma',
+    -- 'nenhuma' ou a chave do banco na integração bancária ('itau', ...).
+    integracao VARCHAR(30) NOT NULL DEFAULT 'nenhuma',
     itau_carteira VARCHAR(3) NOT NULL DEFAULT '109',
     itau_especie CHAR(2) NOT NULL DEFAULT '04',
     proximo_nosso_numero INT UNSIGNED NOT NULL DEFAULT 1,

@@ -1,7 +1,9 @@
 <?php
 
-// Webhook de aviso de pagamento do Itaú (API Boletos v3, notificações de
-// baixa operacional e efetiva). O fluxo:
+// Avisos do banco, lado do sistema: pagamento avisado pelo webhook (boleto
+// e Pix), conferência de boletos e o cadastro do aviso no banco. A leitura
+// dos avisos e as chamadas ao Itaú ficam na integração bancária; aqui fica
+// o que mexe nas parcelas e contas deste sistema. O fluxo do Itaú:
 //
 //   1. O sistema gera um client_id/client_secret só do webhook e cadastra no
 //      Itaú (POST /notificacoes_boletos) a URL do webhook e a URL de token.
@@ -14,36 +16,8 @@
 // caiu); BAIXA_EFETIVA = liquidado, crédito na conta. A parcela é baixada no
 // primeiro dos dois que chegar; o segundo só fica registrado.
 
-const ITAU_URL_NOTIFICACOES = [
-    'producao' => 'https://boletos.cloud.itau.com.br/boletos/v3',
-    'sandbox' => 'https://sandbox.devportal.itau.com.br/itau-ep9-gtw-boletos-boletos-v3-ext-aws/v1',
-];
-
-const ITAU_TIPOS_NOTIFICACAO = ['BAIXA_OPERACIONAL', 'BAIXA_EFETIVA'];
-
-// API Pix Recebimentos (padrão do Banco Central): cadastro do aviso de Pix
-// na hora (PUT /webhook/{chave}) e consulta de um Pix (GET /pix/{e2eid}).
-const ITAU_URL_PIX = [
-    'producao' => 'https://secure.api.itau/pix_recebimentos/v2',
-    'sandbox' => 'https://sandbox.devportal.itau.com.br/itau-ep9-gtw-pix-recebimentos-ext-v2/v2',
-];
-
-// Scope que o Itaú pede ao nosso endpoint de token ao avisar um pagamento
-// (o mesmo do exemplo da documentação).
-const ITAU_WEBHOOK_SCOPE = 'boletos-notificacao';
-
 // Validade do token que o sistema entrega ao Itaú.
 const WEBHOOK_TOKEN_SEGUNDOS = 3600;
-
-function urlApiNotificacoesItau(array $conta): string
-{
-    return ITAU_URL_NOTIFICACOES[$conta['api_ambiente'] === 'producao' ? 'producao' : 'sandbox'];
-}
-
-function urlApiPixItau(array $conta): string
-{
-    return ITAU_URL_PIX[$conta['api_ambiente'] === 'producao' ? 'producao' : 'sandbox'];
-}
 
 /**
  * URLs públicas que o Itaú vai chamar, a partir do endereço por onde o
@@ -95,77 +69,14 @@ function gerarCredenciaisWebhook(PDO $pdo, int $contaId): array
 }
 
 /**
- * Chamada autenticada (token OAuth + certificado) à API de notificações.
+ * Chamada autenticada (token OAuth + certificado) às APIs do Itaú
+ * (itauChamarApi, na integração bancária).
  * Retorna ['ok' => bool, 'status' => int, 'mensagem' => string, 'resposta' => mixed].
  */
 function chamarApiNotificacoesItau(PDO $pdo, array $conta, string $metodo, string $caminho, ?array $corpo = null,
     ?string $urlBase = null, ?string $operacao = null): array
 {
-    $urlBase ??= urlApiNotificacoesItau($conta);
-    $operacao ??= ['POST' => 'cadastro_webhook', 'DELETE' => 'exclusao_webhook'][$metodo] ?? 'consulta_webhook';
-    // Token recusado (401) antes de vencer: pede um novo e repete uma vez.
-    for ($tentativa = 1; $tentativa <= 2; $tentativa++) {
-        $token = obterTokenItau($pdo, $conta, $tentativa > 1);
-        if (!$token['ok']) {
-            return ['ok' => false, 'status' => 0, 'mensagem' => 'Não foi possível obter o token: ' . $token['mensagem'], 'resposta' => null];
-        }
-
-        $cabecalhos = [
-            'Accept: application/json',
-            'Authorization: Bearer ' . $token['token'],
-            'x-itau-apikey: ' . $conta['api_client_id'],
-            'x-itau-correlationID: ' . ($correlacao = correlacaoItau()),
-        ];
-
-        $curl = curl_init($urlBase . $caminho);
-        curl_setopt_array($curl, [
-            CURLOPT_CUSTOMREQUEST => $metodo,
-            CURLOPT_USERAGENT => ITAU_USER_AGENT,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 10,
-        ]);
-        if ($corpo !== null) {
-            $cabecalhos[] = 'Content-Type: application/json';
-            curl_setopt($curl, CURLOPT_POSTFIELDS, $corpo === [] ? '{}' : json_encode($corpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        }
-        curl_setopt($curl, CURLOPT_HTTPHEADER, $cabecalhos);
-        aplicarCertificadoItau($curl, $conta);
-
-        $inicio = microtime(true);
-        $resposta = curl_exec($curl);
-        $erroCurl = curl_error($curl);
-        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        curl_close($curl);
-        registrarChamadaBanco($pdo, $conta, $operacao, $metodo,
-            $urlBase . $caminho, $corpo, $resposta === false ? null : $status, $resposta === false ? null : $resposta,
-            $correlacao, (int) ((microtime(true) - $inicio) * 1000), $resposta === false ? 'Falha de conexão: ' . $erroCurl : '');
-
-        if ($resposta === false) {
-            return ['ok' => false, 'status' => 0, 'mensagem' => 'Falha de conexão com o banco: ' . $erroCurl, 'resposta' => null];
-        }
-        if ($status !== 401) {
-            break;
-        }
-    }
-
-    $json = json_decode((string) $resposta, true);
-    $ok = $status >= 200 && $status < 300;
-    $mensagem = $ok ? "O banco aceitou (HTTP {$status})." : "O banco recusou (HTTP {$status})";
-    if (!$ok && is_array($json)) {
-        $detalhes = array_map(
-            fn ($c) => ($c['campo'] ?? '') . ': ' . ($c['mensagem'] ?? $c['mensagen'] ?? ''),
-            is_array($json['campos'] ?? null) ? $json['campos'] : []
-        );
-        $mensagem .= ': ' . ($json['mensagem'] ?? $json['message'] ?? '') . ($detalhes ? ' — ' . implode('; ', $detalhes) : '');
-    }
-
-    return [
-        'ok' => $ok,
-        'status' => $status,
-        'mensagem' => $mensagem,
-        'resposta' => $json ?? mb_substr(trim(strip_tags((string) $resposta)), 0, 500),
-    ];
+    return itauChamarApi($conta, $metodo, $caminho, $corpo, $urlBase, $operacao, contextoItau($pdo, $conta));
 }
 
 /**
@@ -179,27 +90,12 @@ function cadastrarWebhookItau(PDO $pdo, array $conta, array $urls, float $valorM
         return ['ok' => false, 'status' => 0, 'mensagem' => 'Gere as credenciais do webhook antes de cadastrar.', 'resposta' => null];
     }
 
-    $idBeneficiario = idBeneficiarioItau($conta);
-    if ($idBeneficiario === null) {
+    $corpo = itauCorpoCadastroWebhook($conta, $urls, $conta['webhook_client_id'], $clientSecret, $valorMinimo);
+    if ($corpo === null) {
         return ['ok' => false, 'status' => 0, 'mensagem' => 'Confira agência, conta e dígito da conta bancária: o Itaú identifica o beneficiário por eles (4 + 7 + 1 dígitos).', 'resposta' => null];
     }
 
-    // Formato do exemplo de cadastro com sucesso da coleção oficial do
-    // Itaú (boletos v3 › notificacoes_boletos): tudo dentro de "data", com
-    // o id do beneficiário numérico e o scope que o banco pede ao nosso
-    // endpoint de token (token.php aceita qualquer scope).
-    $corpo = ['data' => [
-        'id_beneficiario' => (int) $idBeneficiario,
-        'webhook_url' => $urls['webhook'],
-        'webhook_client_id' => $conta['webhook_client_id'],
-        'webhook_client_secret' => $clientSecret,
-        'webhook_oauth_url' => $urls['token'],
-        'webhook_oauth_scope' => ITAU_WEBHOOK_SCOPE,
-        'valor_minimo' => round($valorMinimo, 2),
-        'tipos_notificacoes' => ITAU_TIPOS_NOTIFICACAO,
-    ]];
-
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'POST', '/notificacoes_boletos', $corpo);
+    $resultado = itauCadastrarWebhook($conta, $corpo, contextoItau($pdo, $conta));
 
     // Já cadastrado (ex.: com o endereço antigo do sistema): o Itaú não
     // atualiza — apaga os cadastros destes tipos e cadastra de novo.
@@ -219,7 +115,7 @@ function cadastrarWebhookItau(PDO $pdo, array $conta, array $urls, float $valorM
             }
             $antigos[] = $c['webhook_url'] ?? '';
         }
-        $resultado = chamarApiNotificacoesItau($pdo, $conta, 'POST', '/notificacoes_boletos', $corpo);
+        $resultado = itauCadastrarWebhook($conta, $corpo, contextoItau($pdo, $conta));
         $resultado['mensagem'] = $resultado['ok']
             ? 'Endereço do aviso trocado no Itaú' . ($antigos ? ' (antes: ' . implode(', ', array_unique($antigos)) . ')' : '') . '.'
             : 'O cadastro antigo saiu, mas o novo não entrou — clique em "Cadastrar no Itaú" de novo: ' . $resultado['mensagem'];
@@ -233,49 +129,28 @@ function cadastrarWebhookItau(PDO $pdo, array $conta, array $urls, float $valorM
 // O que está cadastrado no Itaú para o beneficiário desta conta.
 function listarWebhooksItau(PDO $pdo, array $conta): array
 {
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'GET', '/notificacoes_boletos?id_beneficiario=' . urlencode((string) idBeneficiarioItau($conta)));
-    $resultado['cadastros'] = $resultado['ok'] && is_array($resultado['resposta']['data'] ?? null) ? $resultado['resposta']['data'] : [];
-    return $resultado;
+    return itauListarWebhooks($conta, contextoItau($pdo, $conta));
 }
 
 function excluirWebhookItau(PDO $pdo, array $conta, string $idNotificacao): array
 {
-    return chamarApiNotificacoesItau($pdo, $conta, 'DELETE', '/notificacoes_boletos/' . rawurlencode($idNotificacao));
+    return itauExcluirWebhook($conta, $idNotificacao, contextoItau($pdo, $conta));
 }
 
 // ---------------------------------------------------------------------
 // Aviso de Pix na hora (webhook Pix): um endereço por chave Pix
 // ---------------------------------------------------------------------
 
-function caminhoWebhookPixItau(array $conta): ?string
-{
-    $chave = trim((string) ($conta['chave_pix'] ?? ''));
-    return $chave === '' ? null : '/webhook/' . rawurlencode($chave);
-}
-
 // O que está cadastrado no Itaú para a chave Pix da conta (404 = nada).
 function consultarWebhookPixItau(PDO $pdo, array $conta): array
 {
-    $caminho = caminhoWebhookPixItau($conta);
-    if (!$caminho) {
-        return ['ok' => false, 'status' => 0, 'mensagem' => 'Cadastre a chave Pix na conta bancária.', 'resposta' => null, 'url' => null];
-    }
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'GET', $caminho, null, urlApiPixItau($conta), 'consulta_webhook_pix');
-    if ($resultado['status'] === 404) {
-        return ['ok' => true, 'status' => 404, 'mensagem' => 'Nenhum aviso de Pix cadastrado nesta chave.', 'resposta' => $resultado['resposta'], 'url' => null];
-    }
-    $resultado['url'] = is_array($resultado['resposta']) ? ($resultado['resposta']['webhookUrl'] ?? null) : null;
-    return $resultado;
+    return itauConsultarWebhookPix($conta, contextoItau($pdo, $conta));
 }
 
 // Cadastra (ou troca) o endereço do aviso de Pix desta chave.
 function cadastrarWebhookPixItau(PDO $pdo, array $conta, string $url): array
 {
-    $caminho = caminhoWebhookPixItau($conta);
-    if (!$caminho) {
-        return ['ok' => false, 'status' => 0, 'mensagem' => 'Cadastre a chave Pix na conta bancária.', 'resposta' => null];
-    }
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'PUT', $caminho, ['webhookUrl' => $url], urlApiPixItau($conta), 'cadastro_webhook_pix');
+    $resultado = itauCadastrarWebhookPix($conta, $url, contextoItau($pdo, $conta));
     if ($resultado['ok']) {
         $pdo->prepare('UPDATE contas_bancarias SET webhook_pix_cadastrado_em = NOW() WHERE id = ?')->execute([$conta['id']]);
     }
@@ -284,11 +159,7 @@ function cadastrarWebhookPixItau(PDO $pdo, array $conta, string $url): array
 
 function excluirWebhookPixItau(PDO $pdo, array $conta): array
 {
-    $caminho = caminhoWebhookPixItau($conta);
-    if (!$caminho) {
-        return ['ok' => false, 'status' => 0, 'mensagem' => 'Cadastre a chave Pix na conta bancária.', 'resposta' => null];
-    }
-    $resultado = chamarApiNotificacoesItau($pdo, $conta, 'DELETE', $caminho, null, urlApiPixItau($conta), 'exclusao_webhook_pix');
+    $resultado = itauExcluirWebhookPix($conta, contextoItau($pdo, $conta));
     if ($resultado['ok']) {
         $pdo->prepare('UPDATE contas_bancarias SET webhook_pix_cadastrado_em = NULL WHERE id = ?')->execute([$conta['id']]);
     }
@@ -306,10 +177,11 @@ function excluirWebhookPixItau(PDO $pdo, array $conta): array
  */
 function processarAvisoPixItau(PDO $pdo, array $pix): array
 {
-    $txid = trim((string) ($pix['txid'] ?? ''));
-    $endToEnd = trim((string) ($pix['endToEndId'] ?? $pix['endToEndid'] ?? $pix['end_to_end_id'] ?? ''));
-    $valorAvisado = valorNotificacao($pix['valor'] ?? null);
-    $dataPagamento = dataNotificacao(substr((string) ($pix['horario'] ?? ''), 0, 10)) ?? date('Y-m-d');
+    $lido = itauLerAvisoPix($pix);
+    $txid = $lido['txid'];
+    $endToEnd = $lido['end_to_end'];
+    $valorAvisado = $lido['valor'];
+    $dataPagamento = $lido['data'] ?? date('Y-m-d');
 
     $cobranca = null;
     if ($txid !== '') {
@@ -322,9 +194,9 @@ function processarAvisoPixItau(PDO $pdo, array $pix): array
         $stmt = $pdo->prepare('SELECT * FROM contas_bancarias WHERE id = ?');
         $stmt->execute([$cobranca['conta_bancaria_id']]);
         $conta = $stmt->fetch() ?: null;
-    } elseif (!empty($pix['chave'])) {
+    } elseif (!empty($lido['chave'])) {
         $stmt = $pdo->prepare('SELECT * FROM contas_bancarias WHERE chave_pix = ? LIMIT 1');
-        $stmt->execute([(string) $pix['chave']]);
+        $stmt->execute([$lido['chave']]);
         $conta = $stmt->fetch() ?: null;
     }
     if ($conta) {
@@ -355,7 +227,7 @@ function processarAvisoPixItau(PDO $pdo, array $pix): array
 
     // Confirma no banco que o Pix existe, é deste QR Code e com este valor.
     contextoChamadaBanco(['conta_receber_id' => (int) $cobranca['conta_receber_id']]);
-    $confirmacao = chamarApiNotificacoesItau($pdo, $conta, 'GET', '/pix/' . rawurlencode($endToEnd), null, urlApiPixItau($conta), 'confirmacao_pix');
+    $confirmacao = itauConfirmarPix($conta, $endToEnd, contextoItau($pdo, $conta));
     if ($confirmacao['status'] === 404) {
         return $resultado('erro', 'O banco não confirma este Pix (endToEndId não existe) — nada baixado.');
     }
@@ -366,8 +238,9 @@ function processarAvisoPixItau(PDO $pdo, array $pix): array
     if (trim((string) ($banco['txid'] ?? '')) !== $txid) {
         return $resultado('erro', 'O Pix confirmado no banco é de outro QR Code (txid diferente) — nada baixado.');
     }
-    $valorBanco = valorNotificacao($banco['valor'] ?? null) ?? $valorAvisado;
-    $dataBanco = dataNotificacao(substr((string) ($banco['horario'] ?? ''), 0, 10)) ?? $dataPagamento;
+    $confirmado = itauLerAvisoPix($banco);
+    $valorBanco = $confirmado['valor'] ?? $valorAvisado;
+    $dataBanco = $confirmado['data'] ?? $dataPagamento;
 
     $baixa = baixarCobrancaPeloBanco($pdo, $cobranca, $valorBanco, $dataBanco, 'Pix', 'Itaú (Pix)');
     return $resultado($baixa['status'], $baixa['mensagem']);
@@ -437,79 +310,6 @@ function cabecalhoAuthorization(): string
 }
 
 /**
- * Procura a primeira das chaves em qualquer nível do aviso. A documentação
- * do Itaú não traz o corpo exato da notificação, então a leitura aceita os
- * nomes de campo que a API de boletos usa nas outras rotas.
- */
-function campoNotificacao(array $dados, array $chaves)
-{
-    // O Itaú manda os nomes em camelCase ("numeroNossoNumero"); aqui eles
-    // estão em snake_case. Compara sem "_" e sem maiúsculas.
-    $normalizar = fn ($nome) => strtolower(str_replace('_', '', (string) $nome));
-    $porNome = [];
-    foreach ($dados as $nome => $valor) {
-        $porNome[$normalizar($nome)] ??= $valor;
-    }
-    foreach ($chaves as $chave) {
-        $valor = $porNome[$normalizar($chave)] ?? null;
-        if ($valor !== null && $valor !== '' && !is_array($valor)) {
-            return $valor;
-        }
-    }
-    foreach ($dados as $valor) {
-        if (is_array($valor)) {
-            $achado = campoNotificacao($valor, $chaves);
-            if ($achado !== null) {
-                return $achado;
-            }
-        }
-    }
-    return null;
-}
-
-/**
- * Um POST pode trazer um aviso só, uma lista, ou a lista dentro de
- * "boletos" (formato do manual do Itaú) ou de "data".
- */
-function separarNotificacoes(array $corpo): array
-{
-    if (array_is_list($corpo)) {
-        return $corpo;
-    }
-    foreach (['boletos', 'data'] as $envelope) {
-        if (isset($corpo[$envelope]) && is_array($corpo[$envelope])) {
-            return array_is_list($corpo[$envelope]) ? $corpo[$envelope] : [$corpo[$envelope]];
-        }
-    }
-    return [$corpo];
-}
-
-// "1.234,56", "1234.56" ou 1234.56 -> 1234.56
-function valorNotificacao($valor): ?float
-{
-    if ($valor === null) {
-        return null;
-    }
-    if (is_int($valor) || is_float($valor)) {
-        return (float) $valor;
-    }
-    $texto = trim((string) $valor);
-    if (str_contains($texto, ',')) {
-        $texto = str_replace(['.', ','], ['', '.'], $texto);
-    }
-    return is_numeric($texto) ? (float) $texto : null;
-}
-
-function dataNotificacao($valor): ?string
-{
-    if ($valor === null) {
-        return null;
-    }
-    $timestamp = strtotime(substr((string) $valor, 0, 10));
-    return $timestamp ? date('Y-m-d', $timestamp) : null;
-}
-
-/**
  * Processa um aviso: acha a cobrança pelo nosso número e dá baixa na
  * parcela. Grava o resultado no evento já registrado. Nunca lança exceção
  * por regra de negócio — só por falha de banco de dados (aí o webhook
@@ -517,21 +317,14 @@ function dataNotificacao($valor): ?string
  */
 function processarNotificacaoBoletoItau(PDO $pdo, array $conta, array $aviso, int $eventoId): array
 {
-    $tipo = strtoupper((string) (campoNotificacao($aviso, ['tipo_notificacao', 'tipo_baixa', 'tipo_movimentacao']) ?? ''));
-    // O aviso do boleto não diz o tipo, só o código da liquidação ("06", "95"):
-    // fica registrado para dar para ver qual aviso chegou.
-    if ($tipo === '' && ($codigo = campoNotificacao($aviso, ['tipo_liquidacao'])) !== null) {
-        $tipo = 'LIQUIDACAO_' . preg_replace('/\W/', '', (string) $codigo);
-    }
-    $nossoNumeroBruto = apenasDigitos((string) (campoNotificacao($aviso, ['numero_nosso_numero', 'nosso_numero']) ?? ''));
-    $nossoNumero = $nossoNumeroBruto !== '' ? (int) substr($nossoNumeroBruto, -8) : null;
-    $valorPago = valorNotificacao(campoNotificacao($aviso, [
-        'valor_pago_total_cobranca', 'valor_pago', 'valor_liquidado', 'valor_total_pago', 'valor_pagamento', 'valor_recebido',
-    ]));
-    $dataPagamento = dataNotificacao(campoNotificacao($aviso, [
-        'data_pagamento', 'data_liquidacao', 'data_inclusao_pagamento', 'data_baixa', 'data_credito', 'data_movimentacao',
-    ]));
-    $idBeneficiario = apenasDigitos((string) (campoNotificacao($aviso, ['id_beneficiario']) ?? ''));
+    // Leitura do aviso na integração bancária. Sem tipo, fica o código da
+    // liquidação (LIQUIDACAO_06), para dar para ver qual aviso chegou.
+    $lido = itauLerAvisoBoleto($aviso);
+    $tipo = $lido['tipo'];
+    $nossoNumero = $lido['nosso_numero'];
+    $valorPago = $lido['valor_pago'];
+    $dataPagamento = $lido['data_pagamento'];
+    $idBeneficiario = $lido['id_beneficiario'];
 
     $resultado = function (string $status, string $mensagem, ?array $cobranca = null) use ($pdo, $eventoId, $tipo, $nossoNumero, $valorPago, $dataPagamento) {
         $stmt = $pdo->prepare(
@@ -556,7 +349,7 @@ function processarNotificacaoBoletoItau(PDO $pdo, array $conta, array $aviso, in
     $stmt->execute([$conta['id'], $nossoNumero]);
     $cobranca = $stmt->fetch();
     if (!$cobranca) {
-        $pagador = trim((string) (campoNotificacao($aviso, ['nome_pagador']) ?? ''));
+        $pagador = $lido['nome_pagador'];
         criarNotificacao($pdo, 'pagamento', 'Pagamento de boleto não identificado',
             'Nosso número ' . formatarNossoNumeroItau($nossoNumero) . ($valorPago ? ' · ' . formatMoney($valorPago) : '')
             . ($pagador !== '' ? ' · pago por ' . $pagador : '') . ' — nenhuma cobrança no sistema.');
@@ -747,35 +540,16 @@ function conferirCobrancaItau(PDO $pdo, array $conta, array $cobranca, string $a
         return $resposta('atencao', 'O Itaú não encontrou este boleto.');
     }
 
-    $dados = $r['boleto']['dado_boleto'] ?? [];
-    $situacao = (string) ($dados['dados_individuais_boleto'][0]['situacao_geral_boleto'] ?? '');
-    $pagamentos = array_values(array_filter((array) ($dados['pagamentos_cobranca'] ?? []), 'is_array'));
-
-    if ($pagamentos || mb_stripos($situacao, 'pag') !== false) {
-        $valorPago = null;
-        $dataPagamento = null;
-        foreach ($pagamentos as $pg) {
-            $valor = valorNotificacao($pg['valor_pago_total_cobranca'] ?? null);
-            $valorPago = $valor !== null ? ($valorPago ?? 0) + $valor : $valorPago;
-            $dataPagamento = dataNotificacao($pg['data_inclusao_pagamento'] ?? null) ?? $dataPagamento;
-        }
-        $baixa = baixarCobrancaPeloBanco($pdo, $cobranca, $valorPago, $dataPagamento, 'consulta', $autor);
+    $lido = itauLerSituacaoBoleto($r['boleto']);
+    if ($lido['situacao'] === 'pago') {
+        $baixa = baixarCobrancaPeloBanco($pdo, $cobranca, $lido['valor_pago'], $lido['data_pagamento'], 'consulta', $autor);
         return $resposta('baixado', $baixa['mensagem']);
     }
 
-    if (mb_stripos($situacao, 'baixad') !== false) {
-        // Data e motivo da baixa vêm do banco ("baixa": {"data_inclusao_alteracao_baixa", "motivo_baixa"}).
-        $dataBaixa = dataNotificacao(campoNotificacao($r['boleto'], ['data_inclusao_alteracao_baixa', 'data_baixa']));
-        $motivo = trim((string) (campoNotificacao($r['boleto'], ['motivo_baixa']) ?? ''));
-        // O histórico do banco diz quem/como baixou (ex.: "BAIXAR E DEVOLVER" pelo celular).
-        foreach (operacoesHistoricoBoletoItau($r['boleto']) as $op) {
-            if (mb_stripos((string) ($op['operacao'] ?? ''), 'baix') !== false) {
-                $dataBaixa ??= dataNotificacao($op['data'] ?? null);
-                $canal = trim((string) ($op['descricao_canal_origem'] ?? $op['canal_origem'] ?? ''));
-                $motivo = trim($motivo . ($motivo !== '' ? ' · ' : '') . mb_strtolower((string) $op['operacao']) . ($canal !== '' ? ' pelo ' . mb_strtolower($canal) : ''));
-                break;
-            }
-        }
+    if ($lido['situacao'] === 'baixado') {
+        // Data e motivo da baixa vêm do banco (não é o dia da consulta).
+        $dataBaixa = $lido['data_baixa'];
+        $motivo = $lido['motivo'];
         $numero = formatarNossoNumeroItau((int) $cobranca['nosso_numero']);
         $pdo->prepare("UPDATE cobrancas_bancarias SET status = 'baixada', mensagem_erro = NULL WHERE id = ? AND status = 'registrada'")
             ->execute([$cobranca['id']]);
@@ -786,7 +560,58 @@ function conferirCobrancaItau(PDO $pdo, array $conta, array $cobranca, string $a
             . ' sem pagamento.');
     }
 
-    return $resposta('aberto', $situacao ?: 'Em aberto');
+    return $resposta('aberto', $lido['texto'] ?: 'Em aberto');
+}
+
+/**
+ * Contas que entram na conferência de boletos: ativas e com integração que
+ * este sistema sabe usar. $soId: só aquela conta (se ela entra).
+ */
+function contasConferenciaBoletos(PDO $pdo, ?int $soId = null): array
+{
+    $marcas = implode(',', array_fill(0, count(INTEGRACOES_DO_SISTEMA), '?'));
+    $stmt = $pdo->prepare("SELECT * FROM contas_bancarias WHERE ativo = 1 AND integracao IN ({$marcas})" . ($soId ? ' AND id = ?' : '') . ' ORDER BY padrao DESC, apelido');
+    $stmt->execute(array_merge(INTEGRACOES_DO_SISTEMA, $soId ? [$soId] : []));
+    return $stmt->fetchAll();
+}
+
+/**
+ * Filtro da conferência (tela Contas bancárias): conta (0 = todas) e período
+ * de vencimento. Sem filtro: os vencidos até ontem.
+ * Retorna ['conta' => int, 'de' => 'Y-m-d'|'', 'ate' => 'Y-m-d'|''].
+ */
+function filtroConferenciaBoletos(array $get): array
+{
+    $data = fn (string $campo) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($get[$campo] ?? '')) ? $get[$campo] : '';
+    $filtrou = isset($get['de']) || isset($get['ate']);
+    return [
+        'conta' => (int) ($get['conta'] ?? 0),
+        'de' => $data('de'),
+        'ate' => $filtrou ? $data('ate') : date('Y-m-d', strtotime('-1 day')),
+    ];
+}
+
+/**
+ * Boletos registrados de parcelas ainda pendentes, das contas da
+ * conferência, no filtro. $resumo: só quantidade e total por conta.
+ */
+function boletosAbertosConferencia(PDO $pdo, array $filtro, bool $resumo = false): array
+{
+    $contas = array_column(contasConferenciaBoletos($pdo, $filtro['conta'] ?: null), 'id');
+    if (!$contas) {
+        return [];
+    }
+    $sql = ' FROM cobrancas_bancarias cb
+         JOIN contas_receber cr ON cr.id = cb.conta_receber_id
+         LEFT JOIN alunos a ON a.id = cr.aluno_id
+         WHERE cb.conta_bancaria_id IN (' . implode(',', array_map('intval', $contas)) . ") AND cb.status = 'registrada' AND cr.status = 'pendente' AND cr.excluido_em IS NULL"
+        . ($filtro['de'] !== '' ? ' AND cb.data_vencimento >= ?' : '') . ($filtro['ate'] !== '' ? ' AND cb.data_vencimento <= ?' : '');
+    $parametros = array_values(array_filter([$filtro['de'], $filtro['ate']]));
+    $stmt = $pdo->prepare($resumo
+        ? 'SELECT cb.conta_bancaria_id, COUNT(*) AS qtd, COALESCE(SUM(cb.valor), 0) AS total' . $sql . ' GROUP BY cb.conta_bancaria_id'
+        : 'SELECT cb.id, cb.conta_bancaria_id, cb.nosso_numero, cb.valor, cb.data_vencimento, cr.descricao, a.nome AS aluno' . $sql . ' ORDER BY cb.data_vencimento, cb.id');
+    $stmt->execute($parametros);
+    return $resumo ? array_column($stmt->fetchAll(), null, 'conta_bancaria_id') : $stmt->fetchAll();
 }
 
 /**
@@ -887,26 +712,10 @@ function conferenciaAutomaticaBoletos(PDO $pdo): int
                     $parou ? 'o banco não respondeu e a conferência parou.' : ($cont['erro'] ? "{$cont['erro']} boleto(s) não puderam ser conferidos." : ''),
                     $cont['atencao'] ? "{$cont['atencao']} boleto(s) não encontrado(s) no Itaú." : '',
                     $primeiroErro,
-                ])), '/contas_bancarias/conferir_boletos.php?id=' . (int) $conta['id'] . '#ultima-conferencia');
+                ])), '/contas_bancarias/listar.php#ultima-conferencia');
         }
         $feitas++;
     }
     return $feitas;
 }
 
-// Lista "historico" do boleto consultado (data, operacao, canal), em qualquer nível.
-function operacoesHistoricoBoletoItau(array $dados): array
-{
-    foreach ($dados as $chave => $valor) {
-        if (!is_array($valor)) {
-            continue;
-        }
-        if ($chave === 'historico' && array_is_list($valor)) {
-            return array_values(array_filter($valor, 'is_array'));
-        }
-        if ($achado = operacoesHistoricoBoletoItau($valor)) {
-            return $achado;
-        }
-    }
-    return [];
-}

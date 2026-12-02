@@ -86,7 +86,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sensivel = $integrada && ($dados['agencia'] !== (string) $conta['agencia'] || $dados['conta'] !== (string) $conta['conta'] || $dados['conta_digito'] !== (string) $conta['conta_digito']);
     } elseif ($aba === 'cobranca') {
         $dados = [
-            'integracao' => input('integracao') === 'itau' ? 'itau' : 'nenhuma',
+            // Só banco que este sistema já sabe usar (ou o que a conta já tinha).
+            'integracao' => in_array(input('integracao'), array_keys(array_filter(integracoesBancariasDisponiveis(), fn ($b) => $b['no_sistema'])), true)
+                || input('integracao') === ($conta['integracao'] ?? '') ? input('integracao') : 'nenhuma',
             'itau_carteira' => apenasDigitos(input('itau_carteira', '109')) ?: '109',
             'itau_especie' => array_key_exists(input('itau_especie'), especiesItau()) ? input('itau_especie') : '04',
             'proximo_nosso_numero' => (int) ($_POST['proximo_nosso_numero'] ?? 1),
@@ -326,7 +328,16 @@ if ($id) {
             <label class="form-label">Integração</label>
             <select name="integracao" id="integracao" class="form-select" onchange="atualizarIntegracao()">
                 <option value="nenhuma" <?= $valor('integracao', 'nenhuma') === 'nenhuma' ? 'selected' : '' ?>>Nenhuma (só controle manual)</option>
-                <option value="itau" <?= $valor('integracao') === 'itau' ? 'selected' : '' ?>>Itaú — API de Cobrança (boleto / boleto + Pix)</option>
+                <?php // Bancos da pasta da integração bancária: banco novo lá aparece aqui sozinho. ?>
+                <?php $integracoes = integracoesBancariasDisponiveis(); ?>
+                <?php if ($valor('integracao', 'nenhuma') !== 'nenhuma' && !isset($integracoes[$valor('integracao')])): ?>
+                    <option value="<?= e($valor('integracao')) ?>" selected><?= e($valor('integracao')) ?> (integração bancária não encontrada)</option>
+                <?php endif; ?>
+                <?php foreach ($integracoes as $chave => $banco): ?>
+                    <option value="<?= e($chave) ?>" <?= $valor('integracao') === $chave ? 'selected' : '' ?> <?= $banco['no_sistema'] ? '' : 'disabled' ?>>
+                        <?= e($banco['nome_curto'] . ' (' . $banco['codigo'] . ') — ' . (in_array('boleto_pix', $banco['recursos'], true) ? 'boleto / boleto + Pix' : 'boleto')) ?><?= $banco['no_sistema'] ? '' : ' — ainda não ligado neste sistema' ?>
+                    </option>
+                <?php endforeach; ?>
             </select>
         </div>
         <div class="col-md-6 bloco-itau">
@@ -350,10 +361,6 @@ if ($id) {
         <div class="col-md-4 bloco-itau">
             <label class="form-label">Próximo nosso número</label>
             <input type="number" name="proximo_nosso_numero" class="form-control" min="1" max="99999999" value="<?= (int) $valor('proximo_nosso_numero', 1) ?>">
-            <div class="form-text">
-                <?= $maiorNossoNumeroUsado ? 'Último usado: ' . e(formatarNossoNumeroItau($maiorNossoNumeroUsado)) . '.' : 'Nenhum usado ainda.' ?>
-                Se a conta já emitia boletos por outro sistema, comece depois do último número dele.
-            </div>
         </div>
 
         <div class="col-md-4 bloco-itau">
@@ -380,9 +387,7 @@ if ($id) {
             <label class="form-label">Multa (%)</label>
             <input type="text" name="multa_percentual" class="form-control" value="<?= e(number_format((float) $valor('multa_percentual', 0), 2, ',', '')) ?>">
         </div>
-        <div class="col-12 bloco-itau">
-            <div class="form-text">Comum em mensalidade: multa de 2% e juros de 1% ao mês. Valem a partir do dia seguinte ao vencimento.</div>
-        </div>
+    
     </div>
 </div>
 
