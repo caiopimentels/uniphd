@@ -65,8 +65,8 @@ require __DIR__ . '/../../includes/portal_header.php';
     .va-fim { position: absolute; inset: 0; background: rgba(0,0,0,.85); color: #fff; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; z-index: 5; padding: 20px; }
     .va-fim.ativo { display: flex; }
     .va-lista { background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 14px; overflow: hidden; max-height: calc(100vh - 140px); overflow-y: auto; position: sticky; top: 80px; }
-    .va-secao { padding: 10px 16px; font-weight: 700; font-size: 13px; background: #f8fafc; border-bottom: 1px solid var(--border, #e5e7eb); position: sticky; top: 0; z-index: 1; }
-    .va-aula { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; border-bottom: 1px solid #f1f5f9; cursor: pointer; color: inherit; text-decoration: none; }
+    .va-secao { padding: 10px 16px; font-weight: 700; font-size: 13px; background: var(--surface-2, #f8fafc); border-bottom: 1px solid var(--border, #e5e7eb); position: sticky; top: 0; z-index: 1; }
+    .va-aula { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; border-bottom: 1px solid var(--border, #f1f5f9); cursor: pointer; color: inherit; text-decoration: none; }
     .va-aula:hover { background: var(--accent-soft); }
     .va-aula.atual { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
     .va-aula .marca { font-size: 1.1rem; color: #94a3b8; flex: none; margin-top: 1px; }

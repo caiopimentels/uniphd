@@ -105,3 +105,30 @@
         });
     });
 })();
+
+// Aparecer suave ao rolar: só o que começa abaixo da tela (o que já está
+// visível ao abrir fica parado, sem piscar).
+(() => {
+    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('sem-animacoes')) return;
+    const alvos = document.querySelectorAll('.portal-blocos > .bloco:not(.bloco-tipo-destaque), .turma-card, .curso-secao, .bloco-venda .diferencial');
+    const olho = new IntersectionObserver((entradas) => entradas.forEach((en) => {
+        if (en.isIntersecting) { en.target.classList.add('visto'); olho.unobserve(en.target); }
+    }), { rootMargin: '0px 0px -8% 0px' });
+    alvos.forEach((el, i) => {
+        if (el.getBoundingClientRect().top < innerHeight || el.closest('.sem-animacao')) return;
+        el.classList.add('revelar');
+        // Cartões lado a lado entram um depois do outro.
+        if (el.matches('.turma-card, .diferencial')) el.style.transitionDelay = (i % 4) * 90 + 'ms';
+        olho.observe(el);
+    });
+})();
+
+// Página do curso, no celular: barra fixa com o preço e o botão de compra,
+// quando o botão principal sai da tela.
+(() => {
+    const barra = document.getElementById('curso-barra');
+    const cta = document.getElementById('compra');
+    if (!barra || !cta || !('IntersectionObserver' in window)) return;
+    document.body.classList.add('tem-barra');
+    new IntersectionObserver(([en]) => barra.classList.toggle('visivel', !en.isIntersecting)).observe(cta);
+})();

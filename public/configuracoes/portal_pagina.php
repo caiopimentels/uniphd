@@ -9,7 +9,7 @@ $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 $pagina = $id ? buscarPaginaPortal($pdo, 'id', $id) : null;
 if ($id && (!$pagina || $pagina['tipo'] !== 'personalizada')) {
     flash('danger', 'Página não encontrada.');
-    redirect('/configuracoes/portal.php');
+    redirect('/configuracoes/portal_visual.php');
 }
 $stmt = $pdo->prepare("SELECT COUNT(*) FROM portal_menu WHERE local = 'topo' AND pagina_id = ?");
 $stmt->execute([$id]);
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && input('acao') === 'excluir' && $pag
     array_map('apagarImagemPortal', array_filter(array_unique($arquivos)));
     registrarAtividade('portal', 'exclusao', 'Página do portal excluída: ' . $pagina['titulo']);
     flash('success', 'Página "' . $pagina['titulo'] . '" excluída.');
-    redirect('/configuracoes/portal.php');
+    redirect('/configuracoes/portal_visual.php');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -67,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->commit();
         registrarAtividade('portal', $pagina ? 'edicao' : 'criacao', 'Página do portal salva: ' . $titulo);
         flash('success', $pagina ? 'Página salva.' : 'Página criada. Agora adicione os blocos dela.');
-        redirect('/configuracoes/portal.php?pagina=' . $id);
+        redirect('/configuracoes/portal_visual.php?pagina=' . $id);
     }
     $pagina = ['titulo' => $titulo, 'slug' => $slug, 'publico' => $publico, 'ativo' => $ativo] + ($pagina ?? []);
 }
@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $pageTitle = $id ? 'Página: ' . $pagina['titulo'] : 'Nova página';
 $pageBreadcrumb = 'Portal · Site do portal';
 $activeMenu = 'portal';
-$pageAction = '<a href="/configuracoes/portal.php' . ($id ? '?pagina=' . $id : '') . '" class="btn btn-outline-secondary">Cancelar</a>'
+$pageAction = '<a href="/configuracoes/portal_visual.php' . ($id ? '?pagina=' . $id : '') . '" class="btn btn-outline-secondary">Cancelar</a>'
     . '<button type="submit" form="form-pagina" class="btn btn-brand"><i class="bi bi-check-lg"></i> Salvar</button>';
 require __DIR__ . '/../../includes/layout_header.php';
 ?>

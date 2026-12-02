@@ -84,7 +84,7 @@ $itensMenu = ['topo' => itensMenuPortal($pdo, 'topo', false), 'rodape' => itensM
 $pageTitle = 'Menu, rodapé e ajustes';
 $pageBreadcrumb = 'Portal · Site do portal';
 $activeMenu = 'portal';
-$pageAction = '<a href="/configuracoes/portal.php" class="btn btn-outline-secondary"><i class="bi bi-arrow-left"></i> Páginas</a>'
+$pageAction = '<a href="/configuracoes/portal_visual.php" class="btn btn-outline-secondary"><i class="bi bi-arrow-left"></i> Páginas</a>'
     . '<button type="submit" form="form-menu" class="btn btn-brand"><i class="bi bi-check-lg"></i> Salvar</button>';
 require __DIR__ . '/../../includes/layout_header.php';
 ?>

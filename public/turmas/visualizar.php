@@ -139,6 +139,15 @@ foreach ($matriculas as $m) {
 $podeLiberarFinanceiro = $podeGerenciar && $financeiroPendente;
 $podeMudarPontualidade = usuarioTemPermissao('editar_financeiro_aluno');
 $podeMarcarAlunos = $podeMarcarDocumentos || $podeLiberarFinanceiro;
+// Anexar documentos aos alunos (ex.: certificado do MEC): o sistema lê o arquivo e acha o aluno.
+$alunosAnexar = [];
+foreach ($matriculas as $m) {
+    if ($m['status'] !== 'cancelada') {
+        $alunosAnexar[(int) $m['aluno_id']] = ['id' => (int) $m['aluno_id'], 'nome' => $m['aluno_nome']];
+    }
+}
+$alunosAnexar = array_values($alunosAnexar);
+$podeAnexarDocumentos = usuarioTemPermissao('editar_aluno') && $alunosAnexar;
 // Para o modal "documentos do aluno".
 $documentosModal = [];
 foreach ($matriculas as $m) {
@@ -494,15 +503,20 @@ function concluirModulo(id, nome) {
         <strong>Concluída</strong> = terminou o curso; <i class="bi bi-arrow-counterclockwise"></i> volta para ativo.
     </p>
     <?php endif; ?>
-    <?php if ($podeMarcarAlunos): ?>
+    <?php if ($podeMarcarAlunos || $podeAnexarDocumentos): ?>
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-        <span class="small text-muted"><strong id="qtd-marcados">0</strong> aluno(s) marcado(s)</span>
+        <?php if ($podeMarcarAlunos): ?><span class="small text-muted"><strong id="qtd-marcados">0</strong> aluno(s) marcado(s)</span><?php endif; ?>
         <?php if ($podeMarcarDocumentos): ?>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="abrirCertificados()"><i class="bi bi-award"></i> Certificados</button>
         <?php endif; ?>
         <?php if ($podeLiberarFinanceiro): ?>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="abrirFinanceiro()" title="Lançar as mensalidades de quem está com o financeiro pendente">
                 <i class="bi bi-cash-coin"></i> Financeiro <span class="badge text-bg-warning fw-normal"><?= count($financeiroPendente) ?> pendente<?= count($financeiroPendente) === 1 ? '' : 's' ?></span>
+            </button>
+        <?php endif; ?>
+        <?php if ($podeAnexarDocumentos): ?>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-anexar" title="Ex.: certificado do MEC — o sistema lê o arquivo e acha o aluno">
+                <i class="bi bi-paperclip"></i> Anexar documentos
             </button>
         <?php endif; ?>
     </div>
@@ -715,6 +729,10 @@ function concluirModulo(id, nome) {
         </form>
     </div>
 </div>
+<?php endif; ?>
+
+<?php if ($podeAnexarDocumentos): ?>
+<?php require __DIR__ . '/../../includes/modal_anexar_documentos.php'; ?>
 <?php endif; ?>
 
 <?php if ($podeLiberarFinanceiro): ?>

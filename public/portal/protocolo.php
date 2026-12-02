@@ -68,7 +68,7 @@ require __DIR__ . '/../../includes/portal_header.php';
         <div class="text-center small text-muted my-2"><i class="bi bi-info-circle"></i> <?= e((string) $msg['texto']) ?> · <?= formatDateTime($msg['criado_em']) ?></div>
     <?php else: ?>
         <div class="d-flex <?= $minha ? 'justify-content-end' : '' ?> mb-2">
-            <div class="portal-card py-2 px-3" style="max-width: 85%; <?= $minha ? 'background: #f1f5ff;' : '' ?>">
+            <div class="portal-card py-2 px-3" style="max-width: 85%; <?= $minha ? 'background: var(--surface-2); border-color: rgba(250, 233, 82, .25);' : '' ?>">
                 <div class="small text-muted mb-1"><?= $minha ? 'Você' : 'Secretaria' . ($msg['autor_nome'] ? ' (' . e($msg['autor_nome']) . ')' : '') ?> · <?= formatDateTime($msg['criado_em']) ?></div>
                 <?php if ($msg['texto']): ?><div style="white-space: pre-line;"><?= e($msg['texto']) ?></div><?php endif; ?>
                 <?php if ($msg['anexo']): ?>

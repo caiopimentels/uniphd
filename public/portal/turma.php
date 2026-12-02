@@ -41,100 +41,116 @@ $tituloPagina = $turma['curso_nome'];
 $telaPortal = 'turma';
 require __DIR__ . '/../../includes/portal_header.php';
 ?>
-<a href="/portal/turmas.php" class="small"><i class="bi bi-arrow-left"></i> Todos os cursos</a>
-
-<div class="row g-4 mt-1">
-    <div class="col-lg-7">
-        <?php if ($turma['portal_imagem']): ?>
-            <div class="capa-turma capa-turma-pagina">
-                <img class="fundo" src="<?= e($turma['portal_imagem']) ?>" alt="">
-                <img class="arte" src="<?= e($turma['portal_imagem']) ?>" alt="">
-            </div>
-        <?php endif; ?>
+<?php
+$descricao = trim((string) ($turma['portal_descricao'] ?: $turma['curso_descricao']));
+$agenda = textoAgendaTurma($turma);
+// Preço em uma linha, para a barra fixa do celular.
+$precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney($mensalidade) : formatMoney($valorAvista) . ' à vista') : 'Gratuito';
+?>
+<section class="curso-hero">
+    <div>
+        <a href="/portal/turmas.php" class="curso-voltar"><i class="bi bi-arrow-left"></i> Todos os cursos</a>
+        <span class="rotulo-portal"><?= $restam > 0 ? 'Inscrições abertas' : 'Vagas esgotadas' ?></span>
         <h1 class="portal-titulo"><?= e($turma['curso_nome']) ?></h1>
-        <p class="portal-sub mb-3"><?= e($turma['nome']) ?></p>
-        <?php if (!empty($turma['parceria'])): ?><p class="mb-3"><i class="bi bi-people"></i> <?= e($turma['parceria']) ?></p><?php endif; ?>
+        <div class="turma-nome"><?= e($turma['nome']) ?><?php if (!empty($turma['parceria'])): ?> · <?= e($turma['parceria']) ?><?php endif; ?></div>
+        <dl class="curso-fatos">
+            <div><dt>Início</dt><dd><?= $turma['data_inicio'] ? formatDate($turma['data_inicio']) : 'A definir' ?></dd></div>
+            <div><dt>Duração</dt><dd><?= e(textoDuracaoTurma($turma)) ?></dd></div>
+            <?php if ($agenda): ?><div><dt>Dias e horário</dt><dd><?= e($agenda) ?></dd></div><?php endif; ?>
+            <?php if ($turma['local']): ?><div><dt>Local</dt><dd><?= e($turma['local']) ?></dd></div><?php endif; ?>
+            <?php if ($turma['carga_horaria']): ?><div><dt>Carga horária</dt><dd><?= (int) $turma['carga_horaria'] ?> horas</dd></div><?php endif; ?>
+            <?php if ($turma['professor_nome']): ?><div><dt>Professor(a)</dt><dd><?= e($turma['professor_nome']) ?></dd></div><?php endif; ?>
+            <?php if ($turma['portal_inscricoes_ate']): ?><div><dt>Inscrições até</dt><dd><?= formatDate($turma['portal_inscricoes_ate']) ?></dd></div><?php endif; ?>
+        </dl>
+    </div>
+    <?php if ($turma['portal_imagem']): ?>
+        <div class="capa-turma curso-hero-capa">
+            <img class="fundo" src="<?= e($turma['portal_imagem']) ?>" alt="">
+            <img class="arte" src="<?= e($turma['portal_imagem']) ?>" alt="<?= e($turma['curso_nome']) ?>">
+        </div>
+    <?php else: ?>
+        <div class="curso-hero-capa vazia"><i class="bi bi-mortarboard"></i></div>
+    <?php endif; ?>
+</section>
 
-        <?php $descricao = trim((string) ($turma['portal_descricao'] ?: $turma['curso_descricao'])); ?>
-        <?php if ($descricao): ?><div class="portal-card mb-3" style="white-space: pre-line;"><?= e($descricao) ?></div><?php endif; ?>
-
-        <?php if ($modulos): ?>
-            <div class="portal-card mb-3">
-                <div class="fw-semibold mb-2"><i class="bi bi-list-ol"></i> Conteúdo do curso</div>
-                <?php foreach ($modulos as $i => $modulo): ?>
-                    <div class="lista-linha py-2">
-                        <span class="etiqueta aberta"><?= $i + 1 ?></span>
-                        <div class="principal"><div class="t fw-normal"><?= e($modulo['nome']) ?></div></div>
-                        <?php if ($modulo['carga_horaria']): ?><div class="small text-muted"><?= (int) $modulo['carga_horaria'] ?> h</div><?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            </div>
+<div class="curso-corpo">
+    <div>
+        <?php if ($descricao): ?>
+            <section class="curso-secao">
+                <span class="rotulo-portal">Sobre o curso</span>
+                <div class="curso-descricao"><?= e($descricao) ?></div>
+            </section>
         <?php endif; ?>
+        <?php if ($modulos): ?>
+            <section class="curso-secao">
+                <span class="rotulo-portal">Conteúdo</span>
+                <h2>O que você vai aprender</h2>
+                <ol class="curso-modulos">
+                    <?php foreach ($modulos as $modulo): ?>
+                        <li><span class="nome-modulo"><?= e($modulo['nome']) ?></span><?php if ($modulo['carga_horaria']): ?><span class="horas"><?= (int) $modulo['carga_horaria'] ?> h</span><?php else: ?><span></span><?php endif; ?></li>
+                    <?php endforeach; ?>
+                </ol>
+            </section>
+        <?php endif; ?>
+    </div>
 
-        <div class="portal-card">
-            <div class="row g-3">
-                <div class="col-6"><div class="small text-muted">Início</div><div class="fw-semibold"><?= $turma['data_inicio'] ? formatDate($turma['data_inicio']) : 'A definir' ?></div><?php if (!$turma['data_inicio'] && $turma['minimo_alunos']): ?><div class="small text-muted"></div><?php endif; ?></div>
-                <div class="col-6"><div class="small text-muted">Duração</div><div class="fw-semibold"><?= e(textoDuracaoTurma($turma)) ?></div></div>
-                <?php if ($agenda = textoAgendaTurma($turma)): ?><div class="col-6"><div class="small text-muted">Dias e horário</div><div class="fw-semibold"><?= e($agenda) ?></div></div><?php endif; ?>
-                <?php if ($turma['local']): ?><div class="col-6"><div class="small text-muted">Local</div><div class="fw-semibold"><?= e($turma['local']) ?></div></div><?php endif; ?>
-                <?php if ($turma['carga_horaria']): ?><div class="col-6"><div class="small text-muted">Carga horária</div><div class="fw-semibold"><?= (int) $turma['carga_horaria'] ?> horas</div></div><?php endif; ?>
-                <?php if ($turma['professor_nome']): ?><div class="col-6"><div class="small text-muted">Professor(a)</div><div class="fw-semibold"><?= e($turma['professor_nome']) ?></div></div><?php endif; ?>
-                <?php if ($turma['portal_inscricoes_ate']): ?><div class="col-6"><div class="small text-muted">Inscrições até</div><div class="fw-semibold"><?= formatDate($turma['portal_inscricoes_ate']) ?></div></div><?php endif; ?>
+    <aside class="curso-compra" id="compra">
+        <span class="rotulo-portal mb-2">Investimento</span>
+        <?php if ($mensalidade > 0 && !$temPrazo): ?>
+            <div class="preco-grande"><?= formatMoney($valorAvista) ?> <small>à vista</small></div>
+        <?php elseif ($mensalidade > 0): ?>
+            <div class="preco-grande"><small><?= $parcelas ?>x de</small><br><?= formatMoney($mensalidade) ?></div>
+            <?php if ($parcelas > 1): ?><div class="preco-total">total do curso <?= formatMoney($valorTotal) ?></div><?php endif; ?>
+            <?php if ($valorAvista !== null): ?><div class="preco-avista">ou <?= formatMoney($valorAvista) ?> à vista</div><?php endif; ?>
+            <?php if ($turma['desconto_pontualidade_tipo'] !== 'nenhum' && (float) $turma['desconto_pontualidade_valor'] > 0 && $temPrazo): ?>
+                <div class="linha-info boa"><i class="bi bi-alarm"></i> Pagando em dia: <?= $turma['desconto_pontualidade_tipo'] === 'valor' ? formatMoney($turma['desconto_pontualidade_valor']) : formatPercent($turma['desconto_pontualidade_valor']) ?> de desconto em cada mensalidade<?= (int) $turma['desconto_pontualidade_dias'] > 0 ? ' (até ' . (int) $turma['desconto_pontualidade_dias'] . ' dia' . ((int) $turma['desconto_pontualidade_dias'] === 1 ? '' : 's') . ' antes do vencimento)' : '' ?></div>
+            <?php endif; ?>
+            <?php if ($formaMensalidadeSecretaria): ?><div class="linha-info"><i class="bi bi-credit-card"></i> Mensalidades: <?= e(mb_strtolower($formaMensalidadeSecretaria)) ?>, pago na secretaria</div><?php endif; ?>
+        <?php else: ?>
+            <div class="preco-grande">Gratuito</div>
+        <?php endif; ?>
+        <?php if ($taxa > 0): ?><div class="linha-info">+ taxa de matrícula de <strong class="text-body"><?= formatMoney($taxa) ?></strong></div><?php endif; ?>
+        <div class="mt-3"><span class="selo-vagas <?= $restam <= 5 ? 'poucas' : '' ?>"><?= $restam > 0 && $restam <= 5 ? '<i class="bi bi-fire"></i> ' : '' ?><?= e(textoVagasRestantes($restam)) ?></span></div>
+        <div class="divisor"></div>
+
+        <?php if ($minhaMatricula): ?>
+            <div class="alert alert-<?= $minhaMatricula['status'] === 'pendente' ? 'warning' : 'success' ?> mb-2">
+                <?= $minhaMatricula['status'] === 'pendente' ? 'Você já se inscreveu — falta o pagamento.' : 'Você já está matriculado nesta turma.' ?>
             </div>
-        </div>
-    </div>
-
-    <div class="col-lg-5">
-        <div class="portal-card" style="position: sticky; top: 80px;">
-            <div class="small text-muted">Investimento</div>
-            <?php if ($mensalidade > 0 && !$temPrazo): ?>
-                <div class="fs-3 fw-bold" style="color: var(--accent-dark);"><?= formatMoney($valorAvista) ?> <span class="fs-6 fw-semibold">à vista</span></div>
-            <?php elseif ($mensalidade > 0): ?>
-                <div class="fs-3 fw-bold" style="color: var(--accent-dark);"><?= $parcelas ?>x de <?= formatMoney($mensalidade) ?></div>
-                <?php if ($parcelas > 1): ?><div class="small text-muted">total do curso <?= formatMoney($valorTotal) ?></div><?php endif; ?>
-                <?php if ($turma['desconto_pontualidade_tipo'] !== 'nenhum' && (float) $turma['desconto_pontualidade_valor'] > 0 && $temPrazo): ?>
-                    <div class="small text-success"><i class="bi bi-alarm"></i> Pagando em dia: <?= $turma['desconto_pontualidade_tipo'] === 'valor' ? formatMoney($turma['desconto_pontualidade_valor']) : formatPercent($turma['desconto_pontualidade_valor']) ?> de desconto em cada mensalidade<?= (int) $turma['desconto_pontualidade_dias'] > 0 ? ' (até ' . (int) $turma['desconto_pontualidade_dias'] . ' dia' . ((int) $turma['desconto_pontualidade_dias'] === 1 ? '' : 's') . ' antes do vencimento)' : '' ?></div>
-                <?php endif; ?>
-                <?php if ($valorAvista !== null): ?><div class="fw-semibold mt-1">ou <?= formatMoney($valorAvista) ?> à vista</div><?php endif; ?>
-                <?php if ($formaMensalidadeSecretaria): ?><div class="small"><i class="bi bi-credit-card"></i> Mensalidades: <?= e(mb_strtolower($formaMensalidadeSecretaria)) ?>, pago na secretaria</div><?php endif; ?>
+            <a id="cta-principal" href="<?= $minhaMatricula['status'] === 'pendente' && $minhaMatricula['conta_receber_confirmacao_id'] ? '/portal/pagar.php?id=' . (int) $minhaMatricula['conta_receber_confirmacao_id'] : '/portal/meus_cursos.php' ?>" class="btn btn-brand btn-lg w-100"><?= $minhaMatricula['status'] === 'pendente' ? 'Ir para o pagamento' : 'Ver meus cursos' ?></a>
+        <?php elseif (!$restam): ?>
+            <button class="btn btn-secondary btn-lg w-100" disabled>Vagas esgotadas</button>
+        <?php else: ?>
+            <?php if (alunoLogado()): ?>
+                <button type="button" id="cta-principal" class="btn btn-brand btn-lg w-100" data-bs-toggle="modal" data-bs-target="#modal-inscricao">Quero me inscrever <i class="bi bi-arrow-right"></i></button>
             <?php else: ?>
-                <div class="fs-3 fw-bold" style="color: var(--accent-dark);">Gratuito</div>
+                <form method="post" action="/portal/inscrever.php">
+                    <input type="hidden" name="turma_id" value="<?= (int) $turma['id'] ?>">
+                    <input type="hidden" name="cupom" value="<?= e($cupomUrl) ?>">
+                    <button type="submit" id="cta-principal" class="btn btn-brand btn-lg w-100">Garantir minha vaga <i class="bi bi-arrow-right"></i></button>
+                </form>
             <?php endif; ?>
-            <?php if ($taxa > 0): ?><div class="mb-2">+ taxa de matrícula de <strong><?= formatMoney($taxa) ?></strong></div><?php endif; ?>
-            <div class="mb-3"><span class="selo-vagas <?= $restam <= 5 ? 'poucas' : '' ?>"><?= $restam > 0 && $restam <= 5 ? '<i class="bi bi-fire"></i> ' : '' ?><?= e(textoVagasRestantes($restam)) ?></span></div>
-
-            <?php if ($minhaMatricula): ?>
-                <div class="alert alert-<?= $minhaMatricula['status'] === 'pendente' ? 'warning' : 'success' ?> mb-2">
-                    <?= $minhaMatricula['status'] === 'pendente' ? 'Você já se inscreveu — falta o pagamento.' : 'Você já está matriculado nesta turma.' ?>
-                </div>
-                <a href="<?= $minhaMatricula['status'] === 'pendente' && $minhaMatricula['conta_receber_confirmacao_id'] ? '/portal/pagar.php?id=' . (int) $minhaMatricula['conta_receber_confirmacao_id'] : '/portal/meus_cursos.php' ?>" class="btn btn-brand btn-lg w-100"><?= $minhaMatricula['status'] === 'pendente' ? 'Ir para o pagamento' : 'Ver meus cursos' ?></a>
-            <?php elseif (!$restam): ?>
-                <button class="btn btn-secondary btn-lg w-100" disabled>Vagas esgotadas</button>
-            <?php else: ?>
-                <?php if (alunoLogado()): ?>
-                    <button type="button" class="btn btn-brand btn-lg w-100" data-bs-toggle="modal" data-bs-target="#modal-inscricao">Quero me inscrever</button>
+            <ul class="curso-garantias">
+                <?php if ($pagaNaInscricao): ?>
+                    <li><i class="bi bi-qr-code"></i><span>Para confirmar a matrícula, pague <?= $taxa > 0 ? 'a taxa de matrícula' : 'a primeira mensalidade' ?> por Pix ou boleto em até <?= $prazoDias ?> dia(s).</span></li>
+                    <li><i class="bi bi-shield-check"></i><span><?= $turma['portal_modo_vaga'] === 'reserva'
+                        ? 'Sua vaga fica reservada durante esse prazo.'
+                        : 'A vaga é garantida quando o pagamento é confirmado (por ordem de pagamento).' ?></span></li>
                 <?php else: ?>
-                    <form method="post" action="/portal/inscrever.php">
-                        <input type="hidden" name="turma_id" value="<?= (int) $turma['id'] ?>">
-                        <input type="hidden" name="cupom" value="<?= e($cupomUrl) ?>">
-                        <button type="submit" class="btn btn-brand btn-lg w-100">Inscrever-me</button>
-                    </form>
+                    <li><i class="bi bi-shield-check"></i><span>Sua vaga é garantida na hora da inscrição.</span></li>
                 <?php endif; ?>
-                <ul class="small text-muted mt-3 mb-0 ps-3">
-                    <?php if ($pagaNaInscricao): ?>
-                        <li>Para confirmar a matrícula, pague <?= $taxa > 0 ? 'a taxa de matrícula' : 'a primeira mensalidade' ?> por Pix ou boleto em até <?= $prazoDias ?> dia(s).</li>
-                        <li><?= $turma['portal_modo_vaga'] === 'reserva'
-                            ? 'Sua vaga fica reservada durante esse prazo.'
-                            : 'A vaga é garantida quando o pagamento é confirmado (por ordem de pagamento).' ?></li>
-                    <?php else: ?>
-                        <li>Sua vaga é garantida na hora da inscrição.</li>
-                    <?php endif; ?>
-                    <?php if (!alunoLogado()): ?><li>Você vai entrar ou criar sua conta antes de concluir.</li><?php endif; ?>
-                </ul>
-            <?php endif; ?>
-        </div>
-    </div>
+                <?php if (!alunoLogado()): ?><li><i class="bi bi-person-check"></i><span>Você vai entrar ou criar sua conta antes de concluir.</span></li><?php endif; ?>
+            </ul>
+        <?php endif; ?>
+    </aside>
 </div>
+
+<?php if ($restam > 0 || $minhaMatricula): ?>
+    <div class="curso-barra" id="curso-barra">
+        <div class="valor"><strong><?= e($precoCurto) ?></strong><span><?= e(textoVagasRestantes($restam)) ?></span></div>
+        <button type="button" class="btn btn-brand" onclick="document.getElementById('cta-principal')?.click()"><?= $minhaMatricula ? ($minhaMatricula['status'] === 'pendente' ? 'Pagar' : 'Meus cursos') : 'Garantir vaga' ?></button>
+    </div>
+<?php endif; ?>
 <?php if (alunoLogado() && !$minhaMatricula && $restam): ?>
 <?php
     $primeiroVencimento = primeiroVencimentoPortal($turma, date('Y-m-d'));

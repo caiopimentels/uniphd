@@ -8,7 +8,10 @@ $telaPortal = 'cursos';
 require __DIR__ . '/../../includes/portal_header.php';
 $turmasCartao = turmasAbertasPortal($pdo);
 ?>
-<h1 class="portal-titulo">Cursos com inscrições abertas</h1>
-<p class="portal-sub">Escolha a turma, veja os detalhes e garanta sua vaga.</p>
+<div class="pagina-cabeca">
+    <span class="rotulo-portal">Inscrições abertas</span>
+    <h1 class="portal-titulo">Escolha o seu próximo passo</h1>
+    <p class="portal-sub mb-0">Veja as turmas com vagas, os detalhes de cada curso e garanta a sua.</p>
+</div>
 <?php require __DIR__ . '/../../includes/portal_bloco_turmas.php'; ?>
 <?php require __DIR__ . '/../../includes/portal_footer.php'; ?>
