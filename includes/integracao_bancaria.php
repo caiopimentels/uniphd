@@ -12,7 +12,7 @@
 // regras das parcelas. Ver CLAUDE.md da pasta da integração.
 
 // Menor versão da integração com que este sistema funciona.
-const INTEGRACAO_BANCARIA_VERSAO_MINIMA = '1.0';
+const INTEGRACAO_BANCARIA_VERSAO_MINIMA = '1.3';
 
 // Integrações que este sistema já sabe usar. Banco novo na pasta da
 // integração aparece nas telas, mas só liga depois de entrar aqui.
@@ -101,5 +101,44 @@ function contextoItau(PDO $pdo, array $conta): array
         },
         'certificado' => certificadoConexaoConta($conta),
         'user_agent' => ITAU_USER_AGENT,
+        // Boleto com Pix barrado na última vez: vai direto pela Cobrança v2.
+        'sem_boleto_pix' => boletoPixBarradoConta($conta),
     ];
+}
+
+// Quanto tempo vale um "Boleto com Pix barrado": depois disso a próxima
+// emissão tenta o Pix de novo (e percebe sozinha quando o banco liberar).
+const HORAS_REVER_BOLETO_PIX = 24;
+
+function acessosConta(array $conta): array
+{
+    return json_decode((string) ($conta['api_acessos'] ?? ''), true) ?: [];
+}
+
+function boletoPixBarradoConta(array $conta): bool
+{
+    $pix = acessosConta($conta)['apis']['boleto_pix'] ?? null;
+    return $pix && $pix['liberado'] === false && !empty($pix['em'])
+        && strtotime($pix['em']) > time() - HORAS_REVER_BOLETO_PIX * 3600;
+}
+
+/**
+ * Guarda o que se descobriu dos acessos da conta. $apis: [chave => ['liberado', 'status', 'detalhe']];
+ * $completa = conferência de todas (troca tudo); senão só atualiza as chaves dadas.
+ */
+function guardarAcessosConta(PDO $pdo, int $contaId, array $apis, ?string $escopos = null, bool $completa = false): void
+{
+    $stmt = $pdo->prepare('SELECT api_acessos FROM contas_bancarias WHERE id = ?');
+    $stmt->execute([$contaId]);
+    $atual = $completa ? [] : (json_decode((string) $stmt->fetchColumn(), true) ?: []);
+    $agora = date('Y-m-d H:i:s');
+    foreach ($apis as $chave => $api) {
+        $atual['apis'][$chave] = $api + ['em' => $agora];
+    }
+    if ($completa) {
+        $atual['em'] = $agora;
+        $atual['escopos'] = $escopos;
+    }
+    $pdo->prepare('UPDATE contas_bancarias SET api_acessos = ? WHERE id = ?')
+        ->execute([json_encode($atual, JSON_UNESCAPED_UNICODE), $contaId]);
 }

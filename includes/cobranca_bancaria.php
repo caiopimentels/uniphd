@@ -453,6 +453,33 @@ function mascararParaAuditoria($dados)
 }
 
 /**
+ * Conferência automática de boletos: para não encher a auditoria com uma
+ * linha por boleto em aberto, as chamadas que deram certo ficam em espera
+ * e só são gravadas quando o boleto mudou (estava pago ou baixado no banco).
+ * Erros são gravados sempre. null = desligado (grava tudo, o normal).
+ * Uso: $e = &auditoriaBancoEmEspera(); $e = [] liga; gravarAuditoriaBancoEmEspera()
+ * grava o que está em espera; $e = [] descarta; $e = null desliga.
+ */
+function &auditoriaBancoEmEspera(): ?array
+{
+    static $espera = null;
+    return $espera;
+}
+
+// Grava as chamadas em espera (o boleto mudou: vale guardar o que o banco respondeu).
+function gravarAuditoriaBancoEmEspera(): void
+{
+    $espera = &auditoriaBancoEmEspera();
+    $chamadas = $espera ?? [];
+    $antes = $espera;
+    $espera = null;
+    foreach ($chamadas as $args) {
+        registrarChamadaBanco(...$args);
+    }
+    $espera = $antes === null ? null : [];
+}
+
+/**
  * Grava uma chamada do sistema ao banco: o que foi enviado, o que voltou,
  * quem pediu (usuário do sistema, aluno no portal ou rotina automática) e a
  * parcela (contextoChamadaBanco). Nunca derruba a operação: falhou, só loga.
@@ -460,6 +487,13 @@ function mascararParaAuditoria($dados)
 function registrarChamadaBanco(PDO $pdo, array $conta, string $operacao, string $metodo, string $url, $requisicao,
     ?int $status, $resposta, ?string $correlacao, int $duracaoMs, string $mensagem = ''): void
 {
+    // Conferência automática: chamada que deu certo fica em espera (ver
+    // auditoriaBancoEmEspera); erro grava na hora.
+    $espera = &auditoriaBancoEmEspera();
+    if ($espera !== null && $status !== null && $status >= 200 && $status < 300) {
+        $espera[] = func_get_args();
+        return;
+    }
     try {
         $usuarioId = function_exists('usuarioLogado') && usuarioLogado() ? usuarioAtualId() : null;
         $alunoId = !$usuarioId && function_exists('alunoLogado') && alunoLogado() ? alunoAtualId() : null;
@@ -611,6 +645,7 @@ function operacoesChamadaBanco(): array
         'alteracao_valor' => 'Alteração de valor do boleto',
         'alteracao_vencimento' => 'Alteração de vencimento do boleto',
         'alteracao_desconto' => 'Alteração de desconto do boleto',
+        'teste_acesso' => 'Teste de acesso (permissões)',
     ];
 }
 
@@ -622,7 +657,17 @@ function operacoesChamadaBanco(): array
  */
 function enviarBoletoPixItau(PDO $pdo, array $conta, array $payload): array
 {
-    return itauEnviarBoleto($conta, $payload, contextoItau($pdo, $conta));
+    $envio = itauEnviarBoleto($conta, $payload, contextoItau($pdo, $conta));
+    // Tentou o Boleto com Pix: guarda se entrou ou foi barrado (a próxima
+    // emissão vai direto pelo caminho certo; ver boletoPixBarradoConta).
+    if (($envio['acesso_boleto_pix'] ?? null) !== null) {
+        guardarAcessosConta($pdo, (int) $conta['id'], ['boleto_pix' => [
+            'liberado' => $envio['acesso_boleto_pix'],
+            'status' => $envio['acesso_boleto_pix'] ? 200 : 403,
+            'detalhe' => $envio['acesso_boleto_pix'] ? 'Entrou numa emissão.' : 'O Itaú barrou numa emissão (HTTP 403).',
+        ]]);
+    }
+    return $envio;
 }
 
 /**

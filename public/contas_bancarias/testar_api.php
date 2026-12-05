@@ -17,6 +17,22 @@ if (!$conta) {
     redirect('/contas_bancarias/listar.php');
 }
 
+// Conferir permissões: testa cada API do banco com uma chamada que não
+// registra nada e guarda o que está liberado ou barrado.
+if (input('acao') === 'acessos') {
+    $acessos = itauConferirAcessos($conta, contextoItau($pdo, $conta));
+    if ($acessos['erro'] !== null) {
+        flash('danger', 'Não deu para conferir: ' . $acessos['erro']);
+        redirect('/contas_bancarias/form.php?id=' . $id . '&aba=api#acessos');
+    }
+    guardarAcessosConta($pdo, $id, $acessos['apis'], $acessos['escopos'], true);
+    $barradas = array_keys(array_filter($acessos['apis'], fn ($a) => $a['liberado'] === false));
+    $nomes = array_map(fn ($c) => itauApisConferidas()[$c][0] ?? $c, $barradas);
+    registrarAtividade('configuracoes', 'verificacao', 'Permissões no banco (' . $conta['apelido'] . '): ' . ($nomes ? 'barradas — ' . implode(', ', $nomes) : 'tudo liberado'));
+    flash($nomes ? 'warning' : 'success', $nomes ? 'O Itaú está barrando: ' . implode(', ', $nomes) . '.' : 'Tudo liberado no Itaú.');
+    redirect('/contas_bancarias/form.php?id=' . $id . '&aba=api#acessos');
+}
+
 // Sempre pede um token novo: o objetivo é provar que as credenciais e o
 // certificado funcionam agora, não que existe um token antigo no cache.
 $resultado = obterTokenItau($pdo, $conta, true);

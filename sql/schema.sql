@@ -421,6 +421,8 @@ CREATE TABLE contas_bancarias (
     api_ultimo_teste_em DATETIME DEFAULT NULL,
     api_ultimo_teste_ok TINYINT(1) DEFAULT NULL,
     api_ultimo_teste_mensagem VARCHAR(255) DEFAULT NULL,
+    -- Conferência dos acessos no banco (JSON: em, escopos, apis). Ver migracao_2026_12_05_acessos_banco.sql.
+    api_acessos TEXT DEFAULT NULL,
     -- Webhook de aviso de pagamento: o Itaú pede um token em
     -- /webhook/itau/token.php com este client_id/secret (gerados aqui e
     -- informados a ele no cadastro) e depois chama /webhook/itau/boletos.php.

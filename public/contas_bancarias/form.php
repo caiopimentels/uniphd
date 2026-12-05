@@ -465,6 +465,42 @@ if ($id) {
         <?php endif; ?>
     </div>
 
+    <?php if ($id && ($conta['integracao'] ?? '') === 'itau'): $acessos = acessosConta($conta); ?>
+        <?php // O que a aplicação consegue usar de verdade no Itaú (cada API testada com uma chamada que não registra nada). ?>
+        <div class="card mb-3" id="acessos"><div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <div class="fw-semibold"><i class="bi bi-shield-check"></i> Permissões no Itaú</div>
+                <span class="small text-muted"><?= !empty($acessos['em']) ? 'conferidas em ' . formatDateTime($acessos['em']) : 'ainda não conferidas' ?></span>
+                <button type="submit" form="form-acessos-api" id="btn-acessos" class="btn btn-sm btn-outline-secondary ms-auto"><i class="bi bi-arrow-repeat"></i> Conferir permissões no Itaú</button>
+            </div>
+            <div class="small text-muted mb-2">Testa cada serviço do banco com um pedido que não registra nada. Não basta o token dizer que tem a permissão: aqui vale o que o banco deixa usar. A emissão usa este resultado — com o Boleto com Pix barrado, o boleto sai sem o QR Code do Pix, em vez de dar erro.</div>
+            <table class="table table-sm align-middle mb-0">
+                <?php foreach (itauApisConferidas() as $chave => [$nomeApi, $paraQue]): $api = $acessos['apis'][$chave] ?? null; ?>
+                    <tr>
+                        <td style="width: 28px">
+                            <?php if (!$api || $api['liberado'] === null): ?><i class="bi bi-dash-circle text-muted"></i>
+                            <?php elseif ($api['liberado']): ?><i class="bi bi-check-circle-fill text-success"></i>
+                            <?php else: ?><i class="bi bi-x-circle-fill text-danger"></i><?php endif; ?>
+                        </td>
+                        <td><span class="fw-semibold"><?= e($nomeApi) ?></span><div class="small text-muted"><?= e($paraQue) ?></div></td>
+                        <td class="small">
+                            <?php if (!$api): ?><span class="text-muted">não conferido</span>
+                            <?php else: ?><?= $api['liberado'] === null ? '' : ($api['liberado'] ? '<span class="text-success fw-semibold">Liberado</span>' : '<span class="text-danger fw-semibold">Barrado pelo Itaú</span>') ?>
+                                <div class="text-muted"><?= e($api['detalhe'] ?? '') ?><?= !empty($api['em']) ? ' · ' . formatDateTime($api['em']) : '' ?></div>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </table>
+            <?php if (($acessos['apis']['boleto_pix']['liberado'] ?? null) === false): ?>
+                <div class="alert alert-warning small py-2 mt-2 mb-0">O Boleto com Pix está barrado: os boletos saem sem o QR Code do Pix. Peça ao Itaú para reativar o produto "Boleto com Pix" (escopos cob.write e cobv.write) para a sua aplicação. O sistema tenta o Pix de novo uma vez por dia e volta sozinho quando liberar.</div>
+            <?php endif; ?>
+            <?php if (!empty($acessos['escopos'])): ?>
+                <details class="small mt-2"><summary class="text-muted">Permissões que o token diz ter</summary><div class="text-muted mt-1" style="word-break: break-word"><?= e($acessos['escopos']) ?></div></details>
+            <?php endif; ?>
+        </div></div>
+    <?php endif; ?>
+
     <?php if ($id && ($conta['api_ultimo_teste_em'] ?? null) && $conta['api_ultimo_teste_ok'] !== null): ?>
         <div class="alert alert-<?= $conta['api_ultimo_teste_ok'] ? 'success' : 'danger' ?> py-2">
             <strong>Último teste (<?= formatDateTime($conta['api_ultimo_teste_em']) ?>):</strong> <?= e($conta['api_ultimo_teste_mensagem']) ?>
@@ -560,6 +596,9 @@ if ($id) {
 <?php if ($id): ?>
 <form method="post" action="/contas_bancarias/testar_api.php" id="form-testar-api">
     <input type="hidden" name="id" value="<?= (int) $id ?>">
+</form>
+<form method="post" action="/contas_bancarias/testar_api.php" id="form-acessos-api" onsubmit="this.querySelector('button')?.setAttribute('disabled', ''); document.getElementById('btn-acessos').disabled = true; document.getElementById('btn-acessos').innerHTML = '<span class=&quot;spinner-border spinner-border-sm&quot;></span> Conferindo…';">
+    <input type="hidden" name="id" value="<?= (int) $id ?>"><input type="hidden" name="acao" value="acessos">
 </form>
 <?php endif; ?>
 

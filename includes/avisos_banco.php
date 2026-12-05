@@ -659,41 +659,52 @@ function conferenciaAutomaticaBoletos(PDO $pdo): int
         $primeiroErro = '';
         $errosSeguidos = 0;
         $conferidos = 0;
-        foreach ($cobrancas as $i => $cobranca) {
-            // Banco fora do ar / token recusado: para e tenta amanhã (ou no "Conferir agora").
-            if ($errosSeguidos >= 5) {
-                break;
+        // Auditoria do banco: só o que mudou (pago / baixado) e os erros.
+        $espera = &auditoriaBancoEmEspera();
+        $espera = [];
+        try {
+            foreach ($cobrancas as $i => $cobranca) {
+                // Banco fora do ar / token recusado: para e tenta amanhã (ou no "Conferir agora").
+                if ($errosSeguidos >= 5) {
+                    break;
+                }
+                if ($i > 0) {
+                    sleep(1); // devagar: no máximo 1 consulta por segundo ao banco
+                }
+                // Relê a conta: o token pedido na 1ª consulta fica salvo nela e é
+                // reaproveitado nas próximas (sem isso, um token novo por boleto).
+                $atual = $pdo->prepare('SELECT * FROM contas_bancarias WHERE id = ?');
+                $atual->execute([$conta['id']]);
+                $conta = $atual->fetch() ?: $conta;
+                $r = conferirCobrancaItau($pdo, $conta, $cobranca, 'Itaú (conferência automática)');
+                if (in_array($r['resultado'], ['baixado', 'baixado_banco'], true)) {
+                    gravarAuditoriaBancoEmEspera();
+                }
+                $espera = [];
+                $conferidos++;
+                $errosSeguidos = $r['resultado'] === 'erro' ? $errosSeguidos + 1 : 0;
+                if (!isset($cont[$r['resultado']])) {
+                    continue;
+                }
+                $cont[$r['resultado']]++;
+                $primeiroErro = $primeiroErro === '' && $r['resultado'] === 'erro' ? $r['mensagem'] : $primeiroErro;
+                $itens[] = [
+                    'parcela' => (int) $cobranca['conta_receber_id'],
+                    'quem' => $cobranca['aluno'] ?: $cobranca['descricao'],
+                    'descricao' => $cobranca['descricao'],
+                    'nosso_numero' => formatarNossoNumeroItau((int) $cobranca['nosso_numero']),
+                    'vencimento' => $cobranca['data_vencimento'],
+                    'valor' => (float) $cobranca['valor'],
+                    'resultado' => $r['resultado'],
+                    'mensagem' => mb_strimwidth($r['mensagem'], 0, 300, '…', 'UTF-8'),
+                ];
+                if ($r['resultado'] === 'baixado') {
+                    registrarAtividadeSistema('contas_receber', 'baixa', 'Conferência automática de boletos no Itaú: nosso nº '
+                        . formatarNossoNumeroItau((int) $cobranca['nosso_numero']) . ' estava pago — ' . $r['mensagem']);
+                }
             }
-            if ($i > 0) {
-                sleep(1); // devagar: no máximo 1 consulta por segundo ao banco
-            }
-            // Relê a conta: o token pedido na 1ª consulta fica salvo nela e é
-            // reaproveitado nas próximas (sem isso, um token novo por boleto).
-            $atual = $pdo->prepare('SELECT * FROM contas_bancarias WHERE id = ?');
-            $atual->execute([$conta['id']]);
-            $conta = $atual->fetch() ?: $conta;
-            $r = conferirCobrancaItau($pdo, $conta, $cobranca, 'Itaú (conferência automática)');
-            $conferidos++;
-            $errosSeguidos = $r['resultado'] === 'erro' ? $errosSeguidos + 1 : 0;
-            if (!isset($cont[$r['resultado']])) {
-                continue;
-            }
-            $cont[$r['resultado']]++;
-            $primeiroErro = $primeiroErro === '' && $r['resultado'] === 'erro' ? $r['mensagem'] : $primeiroErro;
-            $itens[] = [
-                'parcela' => (int) $cobranca['conta_receber_id'],
-                'quem' => $cobranca['aluno'] ?: $cobranca['descricao'],
-                'descricao' => $cobranca['descricao'],
-                'nosso_numero' => formatarNossoNumeroItau((int) $cobranca['nosso_numero']),
-                'vencimento' => $cobranca['data_vencimento'],
-                'valor' => (float) $cobranca['valor'],
-                'resultado' => $r['resultado'],
-                'mensagem' => mb_strimwidth($r['mensagem'], 0, 300, '…', 'UTF-8'),
-            ];
-            if ($r['resultado'] === 'baixado') {
-                registrarAtividadeSistema('contas_receber', 'baixa', 'Conferência automática de boletos no Itaú: nosso nº '
-                    . formatarNossoNumeroItau((int) $cobranca['nosso_numero']) . ' estava pago — ' . $r['mensagem']);
-            }
+        } finally {
+            $espera = null;
         }
 
         $parou = $conferidos < count($cobrancas);
