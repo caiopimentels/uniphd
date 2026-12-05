@@ -11,6 +11,7 @@
 //       liga o boleto àquela parcela (pede confirmação)
 //   --conta=<id>   outra conta bancária (padrão: a conta com integração)
 //   --sim          não pergunta (confirma direto)
+//   --carteira=<n> carteira do boleto, se não for a da conta (ex.: 112)
 
 require __DIR__ . '/../includes/bootstrap_cli.php';
 
@@ -39,6 +40,11 @@ if (!$conta) {
     $sair('Nenhuma conta bancária ativa com integração' . (isset($opcoes['conta']) ? " com o id {$opcoes['conta']}" : '') . '.');
 }
 $numero = formatarNossoNumeroItau($nossoNumero);
+// Boleto feito no app/internet banking pode estar em outra carteira (o
+// "Nosso número" impresso vem como carteira/número-dígito, ex.: 112/00000567-8).
+if (isset($opcoes['carteira'])) {
+    $conta['itau_carteira'] = preg_replace('/\D/', '', $opcoes['carteira']);
+}
 
 $stmt = $pdo->prepare('SELECT cb.*, cr.descricao FROM cobrancas_bancarias cb JOIN contas_receber cr ON cr.id = cb.conta_receber_id WHERE cb.conta_bancaria_id = ? AND cb.nosso_numero = ?');
 $stmt->execute([$conta['id'], $nossoNumero]);
@@ -49,7 +55,8 @@ if ($existente = $stmt->fetch()) {
 echo "Consultando o boleto nº {$numero} no banco ({$conta['apelido']})...\n";
 $consulta = consultarBoletoItau($pdo, $conta, $nossoNumero, $parcelaId ?: null);
 if (!$consulta['ok'] || !$consulta['boleto']) {
-    $sair('Não deu para consultar: ' . ($consulta['mensagem'] ?: 'o banco não encontrou este boleto.'));
+    $sair('Não deu para consultar: ' . ($consulta['mensagem'] ?: 'o banco não encontrou este boleto.')
+        . ($consulta['ok'] ? "\nProcurei na carteira {$conta['itau_carteira']}. Confira no boleto o campo \"Nosso número\" (vem como carteira/número-dígito, ex.: 112/00000567-8) e rode com a carteira certa:\n  php scripts/importar_boleto.php {$numero} --carteira=112" : ''));
 }
 $b = itauLerBoletoConsultado($consulta['boleto']);
 echo "\nNo banco:\n"
