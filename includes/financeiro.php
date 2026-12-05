@@ -1188,6 +1188,7 @@ function historicoParcela(PDO $pdo, int $contaReceberId): array
         'estorno' => ['Estorno da baixa', 'bi-arrow-counterclockwise', 'danger'],
         'cancelamento' => ['Cancelamento', 'bi-x-circle', 'danger'],
         'boleto_baixado' => ['Boleto baixado no banco', 'bi-slash-circle', 'secondary'],
+        'boleto_ligado' => ['Boleto do banco ligado à parcela', 'bi-link-45deg', 'info'],
     ];
     $stmt = $pdo->prepare('SELECT * FROM parcela_historico WHERE conta_receber_id = ? ORDER BY id');
     $stmt->execute([$contaReceberId]);

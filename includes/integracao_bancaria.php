@@ -12,7 +12,7 @@
 // regras das parcelas. Ver CLAUDE.md da pasta da integração.
 
 // Menor versão da integração com que este sistema funciona.
-const INTEGRACAO_BANCARIA_VERSAO_MINIMA = '1.3';
+const INTEGRACAO_BANCARIA_VERSAO_MINIMA = '1.4';
 
 // Integrações que este sistema já sabe usar. Banco novo na pasta da
 // integração aparece nas telas, mas só liga depois de entrar aqui.
