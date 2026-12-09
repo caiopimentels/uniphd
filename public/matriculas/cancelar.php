@@ -9,10 +9,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $pdo = getDB();
 $id = (int) ($_POST['id'] ?? 0);
-$dataCancelamento = input('data_cancelamento') ?: date('Y-m-d');
+$dataCancelamento = date('Y-m-d');
 
 $stmt = $pdo->prepare(
-    'SELECT m.*, a.nome AS aluno_nome, t.nome AS turma_nome
+    'SELECT m.*, a.nome AS aluno_nome, a.cpf AS aluno_cpf, t.nome AS turma_nome
      FROM matriculas m JOIN alunos a ON a.id = m.aluno_id JOIN turmas t ON t.id = m.turma_id
      WHERE m.id = ?'
 );
@@ -24,20 +24,26 @@ if (!$matricula || !in_array($matricula['status'], ['ativa', 'pendente'], true))
     redirect($matricula ? '/matriculas/visualizar.php?id=' . $id : '/turmas/listar.php');
 }
 
+$voltarErro = input('voltar') === 'turma' ? '/turmas/visualizar.php?id=' . (int) $matricula['turma_id'] : '/matriculas/visualizar.php?id=' . $id;
+if (!confirmacaoAlunoConfere($matricula['aluno_cpf'], input('confirmacao'))) {
+    flash('danger', 'O CPF digitado não confere com o do aluno. Nada foi cancelado.');
+    redirect($voltarErro);
+}
+
 $pdo->beginTransaction();
 
 $stmt = $pdo->prepare("UPDATE matriculas SET status = 'cancelada', segura_vaga = 0, data_cancelamento = ? WHERE id = ?");
 $stmt->execute([$dataCancelamento, $id]);
-// Inscrição que nunca foi confirmada não deixa dívida: cai tudo que está em aberto.
-$parcelasCanceladas = cancelarCobrancasFuturasMatricula($pdo, $id, $matricula['status'] === 'pendente' ? '0000-01-01' : $dataCancelamento);
+// As pagas ficam no caixa; todas as não pagas caem, vencidas ou não.
+$parcelasCanceladas = cancelarCobrancasFuturasMatricula($pdo, $id, '0000-01-01');
 
 $pdo->commit();
 
 registrarHistoricoAluno($pdo, (int) $matricula['aluno_id'], 'cancelamento', 'Turma ' . $matricula['turma_nome'], (int) $matricula["id"]);
 registrarAtividade(
     'matriculas', 'cancelamento',
-    'Matrícula cancelada: ' . $matricula['aluno_nome'] . ' na turma ' . $matricula['turma_nome'] . " ({$parcelasCanceladas} parcela(s) futura(s) cancelada(s))"
+    'Matrícula cancelada: ' . $matricula['aluno_nome'] . ' na turma ' . $matricula['turma_nome'] . " ({$parcelasCanceladas} parcela(s) não paga(s) cancelada(s); as pagas ficaram)"
 );
 
-flash('success', $matricula['aluno_nome'] . ": matrícula cancelada. {$parcelasCanceladas} mensalidade(s) a partir de " . formatDate($dataCancelamento) . ' foram canceladas.');
+flash('success', $matricula['aluno_nome'] . ": matrícula cancelada. {$parcelasCanceladas} parcela(s) não paga(s) foram canceladas; as pagas continuam no caixa.");
 redirect(input('voltar') === 'turma' ? '/turmas/visualizar.php?id=' . (int) $matricula['turma_id'] : '/matriculas/visualizar.php?id=' . $id);

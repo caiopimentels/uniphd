@@ -18,7 +18,10 @@ $email = input('email');
 if ($nome === '') {
     responderJson(['sucesso' => false, 'mensagem' => 'O nome é obrigatório.']);
 }
-if ($cpf !== '' && !validarCpf($cpf)) {
+if ($cpf === '') {
+    responderJson(['sucesso' => false, 'mensagem' => 'O CPF é obrigatório.']);
+}
+if (!validarCpf($cpf)) {
     responderJson(['sucesso' => false, 'mensagem' => 'O CPF informado é inválido.']);
 }
 // Mesma regra do cadastro completo: compara só os dígitos, porque o mesmo

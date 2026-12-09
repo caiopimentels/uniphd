@@ -11,7 +11,7 @@ $pdo = getDB();
 $id = (int) ($_POST['id'] ?? 0);
 
 $stmt = $pdo->prepare(
-    'SELECT m.*, a.nome AS aluno_nome, t.nome AS turma_nome
+    'SELECT m.*, a.nome AS aluno_nome, a.cpf AS aluno_cpf, t.nome AS turma_nome
      FROM matriculas m JOIN alunos a ON a.id = m.aluno_id JOIN turmas t ON t.id = m.turma_id
      WHERE m.id = ?'
 );
@@ -23,34 +23,22 @@ if (!$matricula) {
     redirect('/turmas/listar.php');
 }
 
-// Excluir é para desfazer matrícula feita por engano. Se já entrou dinheiro,
-// apagar levaria junto o registro do recebimento (e o caixa ficaria errado);
-// nesse caso o caminho é cancelar.
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM contas_receber WHERE matricula_id = ? AND status = 'pago'");
-$stmt->execute([$id]);
-if ((int) $stmt->fetchColumn() > 0) {
-    flash('danger', 'Esta matrícula já tem parcela paga e não pode ser excluída. Cancele a matrícula em vez disso.');
-    redirect('/matriculas/visualizar.php?id=' . $id);
+// Excluir é para matrícula lançada por engano: apaga a matrícula e todas as
+// parcelas, inclusive as pagas (o modal avisa que saem do caixa). Boleto no
+// banco é baixado sozinho — ver excluirMatricula().
+if (!confirmacaoAlunoConfere($matricula['aluno_cpf'], input('confirmacao'))) {
+    flash('danger', 'O CPF digitado não confere com o do aluno. Nada foi excluído.');
+    redirect(input('voltar') === 'turma' ? '/turmas/visualizar.php?id=' . (int) $matricula['turma_id'] : '/matriculas/visualizar.php?id=' . $id);
 }
 
-// Boleto já registrado no banco também não some apagando: cancelar.
-$stmt = $pdo->prepare('SELECT COUNT(*) FROM cobrancas_bancarias cb JOIN contas_receber cr ON cr.id = cb.conta_receber_id WHERE cr.matricula_id = ?');
-$stmt->execute([$id]);
-if ((int) $stmt->fetchColumn() > 0) {
-    flash('danger', 'Esta matrícula já tem boleto registrado no banco e não pode ser excluída. Cancele a matrícula em vez disso.');
-    redirect('/matriculas/visualizar.php?id=' . $id);
-}
-
-$pdo->beginTransaction();
-$pdo->prepare('DELETE FROM certificados WHERE matricula_id = ?')->execute([$id]);
-$stmt = $pdo->prepare('DELETE FROM contas_receber WHERE matricula_id = ?');
-$stmt->execute([$id]);
-$stmt = $pdo->prepare('DELETE FROM matriculas WHERE id = ?');
-$stmt->execute([$id]);
-$pdo->commit();
+$r = excluirMatricula($pdo, $matricula);
 
 registrarHistoricoAluno($pdo, (int) $matricula['aluno_id'], 'exclusao', 'Turma ' . $matricula['turma_nome'], null);
-registrarAtividade('matriculas', 'exclusao', 'Matrícula excluída: ' . $matricula['aluno_nome'] . ' na turma ' . $matricula['turma_nome']);
+registrarAtividade('matriculas', 'exclusao', 'Matrícula excluída: ' . $matricula['aluno_nome'] . ' na turma ' . $matricula['turma_nome']
+    . ' (' . ($r['apagadas'] + $r['guardadas']) . ' parcela(s)' . ($r['pagas'] ? ", {$r['pagas']} paga(s) saíram do caixa" : '')
+    . ($r['boletos'] ? ", {$r['boletos']} boleto(s) para baixar no banco" : '') . ')');
 
-flash('success', $matricula['aluno_nome'] . ' foi excluído da turma (matrícula e parcelas apagadas).');
+flash('success', $matricula['aluno_nome'] . ' foi excluído da turma com sucesso.'
+    . ($r['pagas'] ? " {$r['pagas']} parcela(s) paga(s) saíram do caixa." : '')
+    . ($r['boletos'] ? " {$r['boletos']} boleto(s) estão sendo baixados no banco." : ''));
 redirect('/turmas/visualizar.php?id=' . (int) $matricula['turma_id']);

@@ -52,10 +52,6 @@ if ($podeVerFinanceiro) {
     $parcelas = $stmt->fetchAll();
 }
 
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM contas_receber WHERE matricula_id = ? AND status = 'pago'");
-$stmt->execute([$id]);
-$temPagamento = (int) $stmt->fetchColumn() > 0;
-
 $mensalidadeFinal = valorMensalidadeComDesconto((float) $matricula['valor_mensalidade'], (float) $matricula['desconto_percentual']);
 $hoje = date('Y-m-d');
 
@@ -344,24 +340,6 @@ require __DIR__ . '/../../includes/layout_header.php';
     </div>
     <?php endif; ?>
 
-    <?php if (usuarioPodeCancelarMatricula() && in_array($matricula['status'], ['ativa', 'pendente'], true)): ?>
-    <div class="secao">
-        <div class="secao-titulo"><i class="bi bi-x-circle"></i> Cancelar matrícula</div>
-        <div class="card"><div class="card-body">
-            <p class="small text-muted mb-2">
-                As mensalidades com vencimento a partir da data abaixo deixam de ser cobradas.
-                As que já venceram e não foram pagas <strong>continuam em aberto</strong>.
-            </p>
-            <form action="/matriculas/cancelar.php" method="post" data-confirmar="Cancelar esta matrícula? As mensalidades futuras serão canceladas.">
-                <input type="hidden" name="id" value="<?= (int) $id ?>">
-                <label class="form-label">Data do cancelamento</label>
-                <input type="date" name="data_cancelamento" class="form-control mb-2" value="<?= $hoje ?>" required>
-                <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-x-lg"></i> Cancelar matrícula</button>
-            </form>
-        </div></div>
-    </div>
-    <?php endif; ?>
-
     <?php if ($podeGerenciar && $matricula['status'] === 'ativa'): ?>
     <div class="secao">
         <div class="secao-titulo"><i class="bi bi-check2-circle"></i> Concluir</div>
@@ -375,15 +353,12 @@ require __DIR__ . '/../../includes/layout_header.php';
     </div>
     <?php endif; ?>
 
-    <?php if (usuarioPodeCancelarMatricula() && !$temPagamento): ?>
+    <?php if (usuarioPodeCancelarMatricula()): ?>
     <div class="secao">
-        <div class="secao-titulo"><i class="bi bi-trash"></i> Excluir</div>
+        <div class="secao-titulo"><i class="bi bi-x-circle"></i> Cancelar ou excluir</div>
         <div class="card"><div class="card-body">
-            <p class="small text-muted mb-2">Para corrigir uma matrícula feita por engano. Apaga a matrícula e todas as parcelas dela. Só é possível enquanto nenhuma parcela foi paga.</p>
-            <form action="/matriculas/excluir.php" method="post" data-confirmar="Excluir esta matrícula e todas as parcelas? Esta ação não pode ser desfeita.">
-                <input type="hidden" name="id" value="<?= (int) $id ?>">
-                <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-trash"></i> Excluir matrícula</button>
-            </form>
+            <p class="small text-muted mb-2">Sem parcela paga, a matrícula é apagada. Com parcela paga, você escolhe se as pagas ficam (a matrícula é cancelada) ou vão junto. Boleto já registrado é baixado no banco sozinho.</p>
+            <button type="button" class="btn btn-outline-danger w-100" onclick="abrirCancelarMatricula(<?= (int) $id ?>, 'matricula')"><i class="bi bi-x-lg"></i> Cancelar ou excluir matrícula</button>
         </div></div>
     </div>
     <?php endif; ?>
@@ -393,6 +368,7 @@ require __DIR__ . '/../../includes/layout_header.php';
 
 <?php require __DIR__ . '/../../includes/modal_pix.php'; ?>
 <?php require __DIR__ . '/../../includes/modal_confirmar.php'; ?>
+<?php if (usuarioPodeCancelarMatricula()) require __DIR__ . '/../../includes/modal_cancelar_matricula.php'; ?>
 <script>
 document.querySelectorAll('form[data-confirmar]').forEach((f) => f.addEventListener('submit', async (ev) => {
     if (f.dataset.ok) return;

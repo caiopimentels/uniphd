@@ -37,8 +37,6 @@ $stmt = $pdo->prepare(
               WHERE cr.matricula_id = m.id AND cr.status = 'pendente' AND cr.excluido_em IS NULL AND cr.data_vencimento < " . sqlCorteAtraso() . ") AS valor_vencido,
             (SELECT COALESCE(SUM(cr.valor), 0) FROM contas_receber cr
               WHERE cr.aluno_id = m.aluno_id AND cr.status = 'pendente' AND cr.excluido_em IS NULL AND cr.data_vencimento < " . sqlCorteAtraso() . ") AS valor_vencido_aluno,
-            EXISTS (SELECT 1 FROM contas_receber cr WHERE cr.matricula_id = m.id AND cr.status = 'pago') AS tem_pago,
-            EXISTS (SELECT 1 FROM cobrancas_bancarias cb JOIN contas_receber cr ON cr.id = cb.conta_receber_id WHERE cr.matricula_id = m.id) AS tem_boleto,
             (SELECT COALESCE(mc.data_cancelamento, mc.data_matricula) FROM matriculas mc WHERE mc.turma_id = m.turma_id AND mc.aluno_id = m.aluno_id
               AND mc.status = 'cancelada' AND mc.id < m.id ORDER BY mc.id DESC LIMIT 1) AS voltou_de
      FROM matriculas m
@@ -631,17 +629,8 @@ function concluirModulo(id, nome) {
                                         <button type="submit" class="btn btn-sm btn-outline-secondary" title="Voltar para ativo"><i class="bi bi-arrow-counterclockwise"></i></button>
                                     </form>
                                 <?php endif; ?>
-                                <?php if ($podeCancelar && !$m['tem_pago'] && !$m['tem_boleto']): ?>
-                                    <form action="/matriculas/excluir.php" method="post" class="d-inline" onsubmit="return confirm(<?= e(json_encode('Excluir ' . $m['aluno_nome'] . ' desta turma? A matrícula e as parcelas dela serão apagadas.')) ?>);">
-                                        <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir aluno da turma"><i class="bi bi-trash"></i></button>
-                                    </form>
-                                <?php elseif ($podeCancelar && in_array($m['status'], ['ativa', 'pendente'], true)): ?>
-                                    <form action="/matriculas/cancelar.php" method="post" class="d-inline" onsubmit="return confirm(<?= e(json_encode($m['aluno_nome'] . ' já tem ' . ($m['tem_pago'] ? 'pagamento' : 'boleto registrado no banco') . ', então não pode ser apagado — a matrícula será CANCELADA (sai da turma, a vaga fica livre e as mensalidades em aberto são canceladas). Continuar?')) ?>);">
-                                        <input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
-                                        <input type="hidden" name="voltar" value="turma">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Tirar da turma (cancelar matrícula — já tem pagamento)"><i class="bi bi-trash"></i></button>
-                                    </form>
+                                <?php if ($podeCancelar): ?>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" title="Cancelar ou excluir matrícula" onclick="abrirCancelarMatricula(<?= (int) $m['id'] ?>, 'turma')"><i class="bi bi-trash"></i></button>
                                 <?php endif; ?>
                             </td>
                         <?php endif; ?>
@@ -1150,4 +1139,5 @@ async function marcarPresenca(acao) {
 }
 </script>
 <?php endif; ?>
+<?php if ($podeCancelar) require __DIR__ . '/../../includes/modal_cancelar_matricula.php'; ?>
 <?php require __DIR__ . '/../../includes/layout_footer.php'; ?>

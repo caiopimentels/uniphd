@@ -920,10 +920,9 @@ function enviarCadastroRapido(url, campos, modalId, aoCriar) {
 
 function salvarNovoAluno() {
     const cpf = document.querySelector('#modal-novo-aluno [name="cpf"]');
-    if (cpf.value.trim()) {
-        validarCampoDocumento(cpf);
-        if (cpf.classList.contains('is-invalid')) return;
-    }
+    validarCampoDocumento(cpf);
+    if (!cpf.value.trim()) cpf.classList.add('is-invalid');
+    if (cpf.classList.contains('is-invalid')) return;
     enviarCadastroRapido('/alunos/criar_rapido.php', ['nome', 'cpf', 'telefone', 'email'], 'modal-novo-aluno', (r) => {
         alunos.push(r.aluno);
         buscaAluno.escolher(r.aluno.id);
@@ -983,9 +982,9 @@ document.getElementById('aluno-busca').value = <?= json_encode($reserva['nome'],
                         <input type="text" class="form-control" name="nome">
                     </div>
                     <div class="col-6">
-                        <label class="form-label">CPF</label>
+                        <label class="form-label">CPF *</label>
                         <input type="text" class="form-control" name="cpf" inputmode="numeric" data-mascara="cpf" onblur="if (this.value.trim()) validarCampoDocumento(this)" oninput="this.classList.remove('is-invalid')">
-                        <div class="invalid-feedback">CPF inválido.</div>
+                        <div class="invalid-feedback">Informe um CPF válido.</div>
                     </div>
                     <div class="col-6">
                         <label class="form-label">Telefone</label>

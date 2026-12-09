@@ -118,7 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
-    if ($cpf !== '' && !validarCpf($cpf)) {
+    // CPF é obrigatório: é o login do portal e a confirmação de cancelar matrícula.
+    if ($cpf === '') {
+        $erros[] = 'O CPF é obrigatório.';
+    } elseif (!validarCpf($cpf)) {
         $erros[] = 'O CPF informado é inválido.';
     }
     if ($cpf !== '') {
@@ -322,7 +325,7 @@ require __DIR__ . '/../../includes/layout_header.php';
                 <div class="col-md-2"></div>
 
                 <div class="col-md-3">
-                    <label class="form-label">CPF</label>
+                    <label class="form-label">CPF *</label>
                     <?php if ($id && apenasDigitos((string) ($aluno['cpf'] ?? '')) !== ''): ?>
                         <?php // Mascarado; o olhinho (quem pode) revela e libera para corrigir. ?>
                         <div class="input-group cpf-campo">
@@ -333,7 +336,7 @@ require __DIR__ . '/../../includes/layout_header.php';
                             <?php endif; ?>
                         </div>
                     <?php else: ?>
-                        <input type="text" name="cpf" class="form-control" inputmode="numeric" data-mascara="cpf" value="<?= e(cpfFormatado($aluno['cpf'] ?? '')) ?>"
+                        <input type="text" name="cpf" class="form-control" inputmode="numeric" data-mascara="cpf" required value="<?= e(cpfFormatado($aluno['cpf'] ?? '')) ?>"
                                onblur="validarCampoDocumento(this)" oninput="this.classList.remove('is-invalid')">
                     <?php endif; ?>
                     <div class="invalid-feedback">CPF inválido.</div>
