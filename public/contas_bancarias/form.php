@@ -545,7 +545,7 @@ if ($id) {
         </div>
         <div class="col-12"><div class="form-text mt-0">
             Copie as URLs da documentação do devportal do Itaú — mudam entre sandbox e produção.
-            Produção: API de Cobrança v2 <code>https://api.itau.com.br/cash_management/v2</code> (registra em <code>/boletos</code>)
+            Produção: API de Cobrança v2 <code><?= e(ITAU_URL_COBRANCA_V2) ?></code> (registra em <code>/boletos</code>)
             ou Boleto com Pix <code>https://pix-pj.api.itau.com/recebimentos-pix/v1</code> (em <code><?= e(ITAU_ENDPOINT_BOLETO_PIX) ?></code>) —
             use a que o Itaú liberou para a sua aplicação (o "Testar conexão" mostra as permissões).
         </div></div>
