@@ -138,8 +138,8 @@ require __DIR__ . '/../../includes/portal_header.php';
 
 <?php if ($m['status'] === 'pendente' && !$m['lista_espera'] && $m['conta_receber_confirmacao_id']): ?>
     <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
-        <i class="bi bi-exclamation-triangle"></i><div class="flex-grow-1">Para confirmar sua matrícula, pague a primeira parcela até <strong><?= formatDateTime($m['pagamento_ate']) ?></strong>.</div>
-        <a href="/portal/pagar.php?id=<?= (int) $m['conta_receber_confirmacao_id'] ?>" class="btn btn-warning btn-sm"><i class="bi bi-qr-code"></i> Pagar</a>
+        <i class="bi bi-exclamation-triangle"></i><div class="flex-grow-1">Para confirmar sua matrícula, pague a primeira parcela <?= $m['pagamento_ate'] ? 'até <strong>' . formatDateTime($m['pagamento_ate']) . '</strong>' : 'na secretaria' ?>.</div>
+        <?php if ($m['pagamento_ate']): ?><a href="/portal/pagar.php?id=<?= (int) $m['conta_receber_confirmacao_id'] ?>" class="btn btn-warning btn-sm"><i class="bi bi-qr-code"></i> Pagar</a><?php endif; ?>
     </div>
 <?php endif; ?>
 

@@ -82,7 +82,7 @@ $matriculas = $stmt->fetchAll();
                 <?php if ($m['status'] === 'ativa' && $m['local']): ?><span><i class="bi bi-geo-alt"></i> <?= e($m['local']) ?></span><?php endif; ?>
             </div>
             <?php if ($m['status'] === 'pendente' && !$m['lista_espera'] && $m['confirmacao_status'] === 'pendente'): ?>
-                <div class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle"></i> Pague <?= $m['confirmacao_valor'] ? formatMoney($m['confirmacao_valor']) : 'a 1ª parcela' ?> até <?= formatDateTime($m['pagamento_ate']) ?> para confirmar.</div>
+                <div class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle"></i> Pague <?= $m['confirmacao_valor'] ? formatMoney($m['confirmacao_valor']) : 'a 1ª parcela' ?><?= $m['pagamento_ate'] ? ' até ' . formatDateTime($m['pagamento_ate']) : ' na secretaria' ?> para confirmar.</div>
             <?php elseif ($m['status'] === 'pendente' && $m['lista_espera']): ?>
                 <div class="small text-muted">A turma lotou; a secretaria vai falar com você.</div>
             <?php elseif ($m['status'] === 'cancelada' && $m['observacao']): ?>

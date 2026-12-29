@@ -492,14 +492,24 @@ function inscreverAlunoPortal(PDO $pdo, int $alunoId, int $turmaId, string $codi
         $stmt = $pdo->prepare("SELECT id FROM contas_receber WHERE matricula_id = ? AND status = 'pendente' ORDER BY data_vencimento, id LIMIT 1");
         $stmt->execute([$matriculaId]);
         $confirmacaoId = (int) $stmt->fetchColumn() ?: null;
+        $naSecretaria = null;
 
         if ($pendente && !$confirmacaoId) {
             // Curso gratuito: não há o que pagar, a matrícula já vale.
             $pdo->prepare("UPDATE matriculas SET status = 'ativa', pagamento_ate = NULL, segura_vaga = 0 WHERE id = ?")->execute([$matriculaId]);
             $pendente = false;
         } elseif ($pendente) {
-            $pdo->prepare('UPDATE contas_receber SET data_vencimento = LEAST(data_vencimento, ?) WHERE id = ?')->execute([substr($prazo, 0, 10), $confirmacaoId]);
-            $pdo->prepare('UPDATE matriculas SET conta_receber_confirmacao_id = ? WHERE id = ?')->execute([$confirmacaoId, $matriculaId]);
+            $stmt = $pdo->prepare('SELECT forma_pagamento_id FROM contas_receber WHERE id = ?');
+            $stmt->execute([$confirmacaoId]);
+            $naSecretaria = formaPagaNaSecretaria($pdo, (int) $stmt->fetchColumn() ?: null);
+            if ($naSecretaria) {
+                // Paga na secretaria: sem prazo — fica pendente até a baixa
+                // (confirma) ou até a secretaria cancelar.
+                $pdo->prepare('UPDATE matriculas SET conta_receber_confirmacao_id = ?, pagamento_ate = NULL WHERE id = ?')->execute([$confirmacaoId, $matriculaId]);
+            } else {
+                $pdo->prepare('UPDATE contas_receber SET data_vencimento = LEAST(data_vencimento, ?) WHERE id = ?')->execute([substr($prazo, 0, 10), $confirmacaoId]);
+                $pdo->prepare('UPDATE matriculas SET conta_receber_confirmacao_id = ? WHERE id = ?')->execute([$confirmacaoId, $matriculaId]);
+            }
         }
 
         $pdo->commit();
@@ -521,9 +531,11 @@ function inscreverAlunoPortal(PDO $pdo, int $alunoId, int $turmaId, string $codi
 
     return [
         'ok' => true,
-        'mensagem' => $pendente
-            ? 'Inscrição feita! Pague até ' . formatDateTime($prazo) . ' para confirmar sua matrícula.'
-            : 'Matrícula confirmada! Bem-vindo(a) à turma.',
+        'mensagem' => !$pendente ? 'Matrícula confirmada! Bem-vindo(a) à turma.'
+            : ($naSecretaria
+                ? 'Inscrição feita! O pagamento (' . mb_strtolower($naSecretaria) . ') é feito na secretaria, que confirmará a sua matrícula.'
+                : 'Inscrição feita! Pague até ' . formatDateTime($prazo) . ' para confirmar sua matrícula.'),
+        'na_secretaria' => $pendente && $naSecretaria,
         'matricula_id' => $matriculaId,
         // Parcela que confirma a vaga (a inscrição leva direto para pagá-la).
         'confirmacao_id' => $pendente ? $confirmacaoId : null,

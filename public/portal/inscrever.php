@@ -34,7 +34,8 @@ if (!$resultado['ok']) {
 }
 // Inscrição que espera pagamento: vai direto pagar a matrícula (a tela de
 // pagamento mostra as etapas e o prazo). Sem pagamento: já está matriculado.
-if (!empty($resultado['confirmacao_id'])) {
+// Pago na secretaria: fica pendente até a secretaria dar a baixa.
+if (!empty($resultado['confirmacao_id']) && empty($resultado['na_secretaria'])) {
     redirect('/portal/pagar.php?id=' . (int) $resultado['confirmacao_id']);
 }
 flash('success', $resultado['mensagem']);

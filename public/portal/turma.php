@@ -33,6 +33,8 @@ if (!$temPrazo) {
 // Mensalidades no cartão/dinheiro: o aluno paga na secretaria.
 $formaMensalidadeSecretaria = formaPagaNaSecretaria($pdo, ($turma['forma_mensalidade_id'] ?? null) ? (int) $turma['forma_mensalidade_id'] : null);
 $pagaNaInscricao = $turma['portal_modo_vaga'] !== 'inscricao' && ($taxa > 0 || $mensalidade > 0);
+// O pagamento que confirma (matrícula ou, sem ela, a 1ª mensalidade) é feito na secretaria?
+$confirmaNaSecretaria = formaPagaNaSecretaria($pdo, (int) ($taxa > 0 ? $turma['portal_forma_pagamento_id'] : ($turma['forma_mensalidade_id'] ?: $turma['portal_forma_pagamento_id'])) ?: null);
 $prazoDias = max(1, (int) $turma['portal_prazo_pagamento_dias']);
 // Link de divulgação com cupom (turma.php?id=X&cupom=CODIGO): já vem preenchido.
 $cupomUrl = normalizarCodigoCupom((string) ($_GET['cupom'] ?? ''));
@@ -132,9 +134,9 @@ $precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney(
             <?php endif; ?>
             <ul class="curso-garantias">
                 <?php if ($pagaNaInscricao): ?>
-                    <li><i class="bi bi-qr-code"></i><span>Para confirmar a matrícula, pague <?= $taxa > 0 ? 'a taxa de matrícula' : 'a primeira mensalidade' ?> por Pix ou boleto em até <?= $prazoDias ?> dia(s).</span></li>
+                    <li><i class="bi <?= $confirmaNaSecretaria ? 'bi-building' : 'bi-qr-code' ?>"></i><span>Para confirmar a matrícula, pague <?= $taxa > 0 ? 'a taxa de matrícula' : 'a primeira mensalidade' ?> <?= $confirmaNaSecretaria ? '(' . e(mb_strtolower($confirmaNaSecretaria)) . ') na secretaria' : 'por Pix ou boleto em até ' . $prazoDias . ' dia(s)' ?>.</span></li>
                     <li><i class="bi bi-shield-check"></i><span><?= $turma['portal_modo_vaga'] === 'reserva'
-                        ? 'Sua vaga fica reservada durante esse prazo.'
+                        ? ($confirmaNaSecretaria ? 'Sua vaga fica reservada até o pagamento.' : 'Sua vaga fica reservada durante esse prazo.')
                         : 'A vaga é garantida quando o pagamento é confirmado (por ordem de pagamento).' ?></span></li>
                 <?php else: ?>
                     <li><i class="bi bi-shield-check"></i><span>Sua vaga é garantida na hora da inscrição.</span></li>

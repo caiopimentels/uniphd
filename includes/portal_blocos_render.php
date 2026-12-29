@@ -174,10 +174,10 @@ $abrirLink = fn (array $c, string $chaveLink = 'botao_link') => !empty($c[$chave
                         <?php if ($p['lista_espera']): ?>
                             Recebemos seu pagamento de <strong><?= e($p['curso_nome']) ?></strong>, mas a turma lotou antes. A secretaria vai entrar em contato.
                         <?php else: ?>
-                            Sua inscrição em <strong><?= e($p['curso_nome']) ?></strong> espera o pagamento até <strong><?= formatDateTime($p['pagamento_ate']) ?></strong>.
+                            Sua inscrição em <strong><?= e($p['curso_nome']) ?></strong> espera o pagamento <?= $p['pagamento_ate'] ? 'até <strong>' . formatDateTime($p['pagamento_ate']) . '</strong>' : 'na secretaria' ?>.
                         <?php endif; ?>
                     </div>
-                    <?php if (!$p['lista_espera'] && telaPortalVisivel('meus_cursos')): ?><a href="/portal/meus_cursos.php" class="btn btn-sm btn-warning">Pagar agora</a><?php endif; ?>
+                    <?php if (!$p['lista_espera'] && $p['pagamento_ate'] && telaPortalVisivel('meus_cursos')): ?><a href="/portal/meus_cursos.php" class="btn btn-sm btn-warning">Pagar agora</a><?php endif; ?>
                 </div>
             <?php endforeach; ?>
             <?php if ($vencidas): ?>

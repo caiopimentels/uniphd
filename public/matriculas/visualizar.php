@@ -92,8 +92,13 @@ require __DIR__ . '/../../includes/layout_header.php';
                 <?php if ($matricula['lista_espera']): ?>
                     <strong>O aluno pagou a inscrição, mas a turma estava cheia.</strong> Abra uma vaga (aumente o nº de alunos da turma) e confirme abaixo, ou cancele e devolva o valor.
                 <?php else: ?>
-                    <strong>Inscrição pelo portal aguardando pagamento</strong> até <?= formatDateTime($matricula['pagamento_ate']) ?>.
-                    <?= $matricula['segura_vaga'] ? 'A vaga está reservada até lá.' : 'A vaga só é garantida com o pagamento.' ?>
+                    <?php if ($matricula['pagamento_ate']): ?>
+                        <strong>Inscrição pelo portal aguardando pagamento</strong> até <?= formatDateTime($matricula['pagamento_ate']) ?>.
+                        <?= $matricula['segura_vaga'] ? 'A vaga está reservada até lá.' : 'A vaga só é garantida com o pagamento.' ?>
+                    <?php else: ?>
+                        <strong>Inscrição pelo portal aguardando pagamento na secretaria</strong>, sem prazo: se o aluno não pagar, cancele a matrícula.
+                        <?= $matricula['segura_vaga'] ? 'A vaga fica reservada até lá.' : 'A vaga só é garantida com o pagamento.' ?>
+                    <?php endif; ?>
                     Quando a primeira parcela for paga (pelo banco ou pela baixa manual), a matrícula é confirmada sozinha.
                 <?php endif; ?>
             </div>

@@ -189,13 +189,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($portal['portal_prazo_pagamento_dias'] < 1 || $portal['portal_prazo_pagamento_dias'] > 30) {
             $erros[] = 'O prazo para pagar a inscrição vai de 1 a 30 dias.';
         }
-        // No site, quem confirma a inscrição é a matrícula (ou, sem taxa, a
-        // 1ª mensalidade): essa precisa ser paga online (boleto / Pix).
-        if ($portal['portal_taxa_matricula'] > 0 && !formaCobraOnline($pdo, $portal['portal_forma_pagamento_id'])) {
-            $erros[] = 'Inscrição pelo portal: a matrícula precisa ser cobrada por boleto ou Pix (é o pagamento que confirma a vaga).';
-        } elseif ($portal['portal_taxa_matricula'] <= 0 && $valorTotal > 0 && !formaCobraOnline($pdo, $portal['forma_mensalidade_id'])) {
-            $erros[] = 'Inscrição pelo portal sem taxa de matrícula: a 1ª mensalidade confirma a vaga, então as mensalidades precisam ser por boleto ou Pix — ou cobre uma matrícula por boleto/Pix.';
-        }
     }
     $novaImagem = null;
     if (!$erros && ($_FILES['portal_imagem']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
@@ -323,7 +316,7 @@ $temFormaOnline = (bool) array_filter($formasCobranca, fn ($f) => $f['online']);
 $opcoesForma = function (?int $escolhida) use ($formasCobranca): string {
     $html = '<option value="">Selecione...</option>';
     foreach ($formasCobranca as $f) {
-        $html .= '<option value="' . (int) $f['id'] . '"' . ((int) $escolhida === (int) $f['id'] ? ' selected' : '') . '>'
+        $html .= '<option value="' . (int) $f['id'] . '" data-online="' . (int) $f['online'] . '"' . ((int) $escolhida === (int) $f['id'] ? ' selected' : '') . '>'
             . e(rotuloFormaPagamento($f)) . '</option>';
     }
     return $html;
@@ -457,7 +450,7 @@ require __DIR__ . '/../../includes/layout_header.php';
         </div>
         <div class="col-md-3">
             <label class="form-label">Matrícula paga com</label>
-            <select name="portal_forma_pagamento_id" class="form-select"><?= $opcoesForma(isset($turma['portal_forma_pagamento_id']) ? (int) $turma['portal_forma_pagamento_id'] : null) ?></select>
+            <select name="portal_forma_pagamento_id" class="form-select" onchange="avisoConfirmacaoSecretaria()"><?= $opcoesForma(isset($turma['portal_forma_pagamento_id']) ? (int) $turma['portal_forma_pagamento_id'] : null) ?></select>
         </div>
         <div class="col-12"><hr class="my-1"><div class="fw-semibold">Curso (mensalidades)</div></div>
         <div class="col-md-3">
@@ -488,7 +481,7 @@ require __DIR__ . '/../../includes/layout_header.php';
         </div>
         <div class="col-md-3">
             <label class="form-label">Mensalidades pagas com</label>
-            <select name="forma_mensalidade_id" class="form-select"><?= $opcoesForma(isset($turma['forma_mensalidade_id']) ? (int) $turma['forma_mensalidade_id'] : null) ?></select>
+            <select name="forma_mensalidade_id" class="form-select" onchange="avisoConfirmacaoSecretaria()"><?= $opcoesForma(isset($turma['forma_mensalidade_id']) ? (int) $turma['forma_mensalidade_id'] : null) ?></select>
             <div class="form-text">Cartão/dinheiro: no portal aparece "pague na secretaria".</div>
         </div>
         <div class="col-md-3">
@@ -608,6 +601,12 @@ require __DIR__ . '/../../includes/layout_header.php';
             </select>
             <div class="form-text" id="explica_modo"></div>
         </div>
+        <div class="col-12" id="aviso_confirmacao_secretaria" style="display: none;">
+            <div class="alert alert-warning py-2 mb-0">
+                <i class="bi bi-exclamation-triangle"></i> Com a forma de pagamento selecionada, a matrícula feita pelo portal não será confirmada automaticamente.
+                Ela permanecerá pendente, sem prazo, até que a secretaria registre o pagamento ou a cancele manualmente.
+            </div>
+        </div>
         <div class="col-md-3 so-com-pagamento">
             <label class="form-label">Prazo para pagar (dias)</label>
             <input type="number" name="portal_prazo_pagamento_dias" class="form-control" min="1" max="30" value="<?= (int) ($turma['portal_prazo_pagamento_dias'] ?? 3) ?>">
@@ -626,6 +625,25 @@ require __DIR__ . '/../../includes/layout_header.php';
 </div>
 </form>
 
+<div class="modal fade" id="modal-confirmacao-secretaria" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-exclamation-triangle text-warning"></i> Confirmação da matrícula</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                Com a forma de pagamento selecionada, a matrícula feita pelo portal <strong>não será confirmada automaticamente</strong>.
+                Ela permanecerá pendente, sem prazo, até que a secretaria registre o pagamento ou a cancele manualmente.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Voltar</button>
+                <button type="button" class="btn btn-primary" id="confirmacao-secretaria-ok">Ciente, salvar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="/assets/js/busca.js"></script>
 <script>
 const cursos = <?= json_encode($cursosJson, JSON_UNESCAPED_UNICODE) ?>;
@@ -637,12 +655,24 @@ montarBusca({
     detalhe: () => '',
     vazio: 'Nenhum curso encontrado.',
 });
+let cienteSecretaria = false;
 document.getElementById('form-principal').addEventListener('submit', (ev) => {
     if (!document.getElementById('curso_id').value) {
         ev.preventDefault();
         alert('Escolha o curso na lista (digite parte do nome e clique nele).');
         document.getElementById('curso-busca').focus();
+        return;
     }
+    // Pagamento na secretaria: avisa antes de salvar.
+    if (avisoConfirmacaoSecretaria() && !cienteSecretaria) {
+        ev.preventDefault();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-confirmacao-secretaria')).show();
+    }
+});
+document.getElementById('confirmacao-secretaria-ok').addEventListener('click', () => {
+    cienteSecretaria = true;
+    bootstrap.Modal.getInstance(document.getElementById('modal-confirmacao-secretaria')).hide();
+    document.getElementById('form-principal').requestSubmit();
 });
 
 // Turma concluída pede a data de conclusão (vai para o certificado).
@@ -736,6 +766,7 @@ function atualizarValores() {
         document.getElementById('resumo_valores').innerHTML += ' Ou à vista: <strong>' + moeda(avista) + '</strong> em 1 parcela'
             + (total > avista && total > 0 ? ' (' + ((total - avista) / total * 100).toFixed(1).replace('.', ',') + '% de desconto)' : '') + '.';
     }
+    avisoConfirmacaoSecretaria();
 }
 atualizarValores();
 
@@ -745,6 +776,27 @@ function atualizarPortal() {
     const modo = document.getElementById('portal_modo_vaga').value;
     document.getElementById('explica_modo').textContent = EXPLICA_MODO[modo];
     document.querySelectorAll('.so-com-pagamento').forEach((el) => { el.style.display = modo === 'inscricao' ? 'none' : ''; });
+    avisoConfirmacaoSecretaria();
+}
+
+// A inscrição pelo portal é confirmada pela matrícula (ou, sem matrícula, pela
+// 1ª mensalidade). Paga na secretaria, alguém precisa dar a baixa.
+function avisoConfirmacaoSecretaria() {
+    const ler = (v) => parseFloat(String(v || '0').replace(/\./g, '').replace(',', '.')) || 0;
+    const selecionada = (nome) => document.querySelector('[name="' + nome + '"]').selectedOptions[0];
+    const taxa = ler(document.querySelector('[name="portal_taxa_matricula"]').value);
+    const curso = ler(document.getElementById('valor_total').value) || ler(document.getElementById('valor_avista').value);
+    let forma = null;
+    if (taxa > 0) {
+        forma = selecionada('portal_forma_pagamento_id');
+    } else if (curso > 0) {
+        forma = selecionada('forma_mensalidade_id');
+        if (!forma || !forma.value) forma = selecionada('portal_forma_pagamento_id');
+    }
+    const mostrar = document.getElementById('portal_publicar').checked && document.getElementById('portal_modo_vaga').value !== 'inscricao'
+        && forma && forma.value && forma.dataset.online !== '1';
+    document.getElementById('aviso_confirmacao_secretaria').style.display = mostrar ? '' : 'none';
+    return mostrar;
 }
 atualizarPortal();
 

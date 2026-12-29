@@ -596,7 +596,7 @@ function concluirModulo(id, nome) {
                         <?php endif; ?>
                         <td>
                             <span class="badge <?= matriculaStatusBadgeClass($m['status']) ?>"><?= $m['lista_espera'] ? 'Pagou — lista de espera' : matriculaStatusLabel($m['status']) ?></span>
-                            <?php if ($m['status'] === 'pendente' && !$m['lista_espera']): ?><div class="small text-muted">até <?= formatDateTime($m['pagamento_ate']) ?></div><?php endif; ?>
+                            <?php if ($m['status'] === 'pendente' && !$m['lista_espera']): ?><div class="small text-muted"><?= $m['pagamento_ate'] ? 'até ' . formatDateTime($m['pagamento_ate']) : 'paga na secretaria' ?></div><?php endif; ?>
                             <?php if ($m['origem'] === 'portal'): ?><div class="small text-muted"><i class="bi bi-globe2"></i> portal</div><?php endif; ?>
                             <?php if (isset($financeiroPendente[(int) $m['id']])): ?><div class="small text-warning-emphasis" title="Só a taxa de matrícula foi lançada. As mensalidades entram pelo botão Financeiro."><i class="bi bi-hourglass-split"></i> financeiro pendente</div><?php endif; ?>
                         </td>
