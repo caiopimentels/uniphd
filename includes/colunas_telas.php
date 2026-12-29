@@ -110,7 +110,7 @@ function colunasTelaTurmas(): array
     // Turma só à vista (sem valor a prazo): mostra o preço à vista.
     $soAvista = fn ($t) => (float) $t['valor_total'] <= 0 && $t['valor_avista'] !== null && (float) $t['valor_avista'] > 0;
     $mensalidadeTurma = fn ($t) => (float) $t['valor_mensalidade'] > 0 ? formatMoney($t['valor_mensalidade'])
-        : ($soAvista($t) ? formatMoney($t['valor_avista']) . ' à vista' : '-');
+        : ($soAvista($t) ? formatMoney($t['valor_avista']) : '-');
     $totalTurma = fn ($t) => (float) $t['valor_total'] > 0 ? formatMoney($t['valor_total']) : ($soAvista($t) ? formatMoney($t['valor_avista']) : '-');
     return [
         // Capa da turma (Álbum ou Editar) em miniatura ao lado do nome.
