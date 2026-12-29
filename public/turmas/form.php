@@ -761,9 +761,10 @@ function atualizarValores() {
         ? 'Curso <strong>' + moeda(total) + '</strong> em <strong>' + n + 'x de ' + moeda(parcela) + '</strong>'
             + (Math.abs(ultima - parcela) > 0.001 ? ' (a última de ' + moeda(ultima) + ')' : '')
             + (taxa > 0 ? ' + matrícula de ' + moeda(taxa) + ' · total para o aluno ' + moeda(total + taxa) : '') + '.'
-        : (taxa > 0 ? 'Só a matrícula: ' + moeda(taxa) + '.' : 'Curso gratuito.');
-    if (campoAvista !== '') {
-        document.getElementById('resumo_valores').innerHTML += ' Ou à vista: <strong>' + moeda(avista) + '</strong> em 1 parcela'
+        : (avista > 0 ? (taxa > 0 ? 'Matrícula de ' + moeda(taxa) + '.' : '')
+            : (taxa > 0 ? 'Só a matrícula: ' + moeda(taxa) + '.' : 'Sem valor definido.'));
+    if (campoAvista !== '' && (avista > 0 || total > 0)) {
+        document.getElementById('resumo_valores').innerHTML += (total > 0 ? ' Ou à vista' : ' Curso à vista') + ': <strong>' + moeda(avista) + '</strong> em 1 parcela'
             + (total > avista && total > 0 ? ' (' + ((total - avista) / total * 100).toFixed(1).replace('.', ',') + '% de desconto)' : '') + '.';
     }
     avisoConfirmacaoSecretaria();

@@ -47,7 +47,7 @@ require __DIR__ . '/../../includes/portal_header.php';
 $descricao = trim((string) ($turma['portal_descricao'] ?: $turma['curso_descricao']));
 $agenda = textoAgendaTurma($turma);
 // Preço em uma linha, para a barra fixa do celular.
-$precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney($mensalidade) : formatMoney($valorAvista) . ' à vista') : 'Gratuito';
+$precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney($mensalidade) : formatMoney($valorAvista) . ' à vista') : ($taxa > 0 ? 'Matrícula ' . formatMoney($taxa) : '');
 ?>
 <section class="curso-hero">
     <div>
@@ -108,10 +108,10 @@ $precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney(
                 <div class="linha-info boa"><i class="bi bi-alarm"></i> Pagando em dia: <?= $turma['desconto_pontualidade_tipo'] === 'valor' ? formatMoney($turma['desconto_pontualidade_valor']) : formatPercent($turma['desconto_pontualidade_valor']) ?> de desconto em cada mensalidade<?= (int) $turma['desconto_pontualidade_dias'] > 0 ? ' (até ' . (int) $turma['desconto_pontualidade_dias'] . ' dia' . ((int) $turma['desconto_pontualidade_dias'] === 1 ? '' : 's') . ' antes do vencimento)' : '' ?></div>
             <?php endif; ?>
             <?php if ($formaMensalidadeSecretaria): ?><div class="linha-info"><i class="bi bi-credit-card"></i> Mensalidades: <?= e(mb_strtolower($formaMensalidadeSecretaria)) ?>, pago na secretaria</div><?php endif; ?>
-        <?php else: ?>
-            <div class="preco-grande">Gratuito</div>
+        <?php elseif ($taxa > 0): ?>
+            <div class="preco-grande"><?= formatMoney($taxa) ?> <small>só a matrícula</small></div>
         <?php endif; ?>
-        <?php if ($taxa > 0): ?><div class="linha-info">+ taxa de matrícula de <strong class="text-body"><?= formatMoney($taxa) ?></strong></div><?php endif; ?>
+        <?php if ($taxa > 0 && $mensalidade > 0): ?><div class="linha-info">+ taxa de matrícula de <strong class="text-body"><?= formatMoney($taxa) ?></strong></div><?php endif; ?>
         <div class="mt-3"><span class="selo-vagas <?= $restam <= 5 ? 'poucas' : '' ?>"><?= $restam > 0 && $restam <= 5 ? '<i class="bi bi-fire"></i> ' : '' ?><?= e(textoVagasRestantes($restam)) ?></span></div>
         <div class="divisor"></div>
 
@@ -201,7 +201,6 @@ $precoCurto = $mensalidade > 0 ? ($temPrazo ? $parcelas . 'x de ' . formatMoney(
                         <div class="small text-muted"><span id="texto-vencimento" data-prazo="1ª mensalidade em" data-avista="Pagamento do curso em"><?= $temPrazo ? '1ª mensalidade em' : 'Pagamento do curso em' ?></span> <?= formatDate($primeiroVencimento) ?><?= $formaMensalidadeSecretaria ? ' · ' . e(mb_strtolower($formaMensalidadeSecretaria)) . ', pago na secretaria' : '' ?></div>
                         <?php endif; ?>
                     <?php endif; ?>
-                    <?php if ($taxa <= 0 && $mensalidade <= 0): ?><div class="fw-semibold">Curso gratuito</div><?php endif; ?>
                 </div>
                 <?php if ($taxa > 0 || $mensalidade > 0): ?>
                 <div class="mb-3">

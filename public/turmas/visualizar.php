@@ -341,8 +341,8 @@ require __DIR__ . '/../../includes/layout_header.php';
             <div class="col-md-3"><div class="kpi-rotulo">Período</div><div><?= e(periodoTurma($turma)) ?> (<?= e(textoDuracaoTurma($turma)) ?>)<?php if ($turma['data_conclusao']): ?><div class="small text-muted">concluída em <?= formatDate($turma['data_conclusao']) ?></div><?php endif; ?></div></div>
             <div class="col-md-3"><div class="kpi-rotulo">Valor</div><div>
                 <?php $parcelasTurma = numParcelasPortal($turma); $totalTurma = valorTotalTurma($turma); ?>
-                <?= $totalTurma > 0 ? formatMoney($totalTurma) . ' em ' . $parcelasTurma . 'x de ' . formatMoney(mensalidadeDoTotal($totalTurma, $parcelasTurma)) : 'Gratuito' ?>
-                <?php if (valorAvistaTurma($turma) !== null): ?><div>ou <?= formatMoney(valorAvistaTurma($turma)) ?> à vista</div><?php endif; ?>
+                <?= $totalTurma > 0 ? formatMoney($totalTurma) . ' em ' . $parcelasTurma . 'x de ' . formatMoney(mensalidadeDoTotal($totalTurma, $parcelasTurma)) : (valorAvistaTurma($turma) ? '' : 'Sem valor definido') ?>
+                <?php if (valorAvistaTurma($turma) !== null): ?><div><?= $totalTurma > 0 ? 'ou ' : '' ?><?= formatMoney(valorAvistaTurma($turma)) ?> à vista</div><?php endif; ?>
                 <div class="small text-muted">
                     <?= (float) $turma['portal_taxa_matricula'] > 0 ? 'Matrícula ' . formatMoney($turma['portal_taxa_matricula']) . ($turma['forma_taxa_nome'] ? ' (' . e($turma['forma_taxa_nome']) . ')' : '') . ' · ' : '' ?>
                     <?= $turma['forma_mensalidade_nome'] ? 'mensalidades: ' . e($turma['forma_mensalidade_nome']) : '' ?>

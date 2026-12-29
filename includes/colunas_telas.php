@@ -107,6 +107,11 @@ function colunasTelaMatriculas(): array
 function colunasTelaTurmas(): array
 {
     $vagasLivres = fn ($t) => max(0, (int) $t['vagas'] - (int) $t['alunos_ativos'] - (int) $t['reservas']);
+    // Turma só à vista (sem valor a prazo): mostra o preço à vista.
+    $soAvista = fn ($t) => (float) $t['valor_total'] <= 0 && $t['valor_avista'] !== null && (float) $t['valor_avista'] > 0;
+    $mensalidadeTurma = fn ($t) => (float) $t['valor_mensalidade'] > 0 ? formatMoney($t['valor_mensalidade'])
+        : ($soAvista($t) ? formatMoney($t['valor_avista']) . ' à vista' : '-');
+    $totalTurma = fn ($t) => (float) $t['valor_total'] > 0 ? formatMoney($t['valor_total']) : ($soAvista($t) ? formatMoney($t['valor_avista']) : '-');
     return [
         // Capa da turma (Álbum ou Editar) em miniatura ao lado do nome.
         'turma' => ['rotulo' => 'Turma', 'ordem' => 'turma',
@@ -123,10 +128,9 @@ function colunasTelaTurmas(): array
         'periodo' => ['rotulo' => 'Período', 'ordem' => 'periodo',
             'html' => fn ($t) => e(periodoTurma($t)), 'texto' => fn ($t) => periodoTurma($t)],
         'mensalidade' => ['rotulo' => 'Mensalidade', 'ordem' => 'mensalidade', 'classe' => 'text-end text-nowrap',
-            'html' => fn ($t) => formatMoney($t['valor_mensalidade']), 'texto' => fn ($t) => formatMoney($t['valor_mensalidade'])],
+            'html' => fn ($t) => e($mensalidadeTurma($t)), 'texto' => $mensalidadeTurma],
         'valor_total' => ['rotulo' => 'Valor total', 'ordem' => 'valor_total', 'classe' => 'text-end text-nowrap',
-            'html' => fn ($t) => (float) $t['valor_total'] > 0 ? formatMoney($t['valor_total']) : '-',
-            'texto' => fn ($t) => (float) $t['valor_total'] > 0 ? formatMoney($t['valor_total']) : '-'],
+            'html' => fn ($t) => e($totalTurma($t)), 'texto' => $totalTurma],
         'alunos' => ['rotulo' => 'Alunos', 'ordem' => 'alunos', 'classe' => 'text-center',
             'html' => fn ($t) => (int) $t['alunos_ativos'] . '/' . (int) $t['vagas']
                 . ($t['reservas'] ? '<div class="small text-muted" title="Vagas reservadas pela secretaria"><i class="bi bi-bookmark"></i> +' . (int) $t['reservas'] . ' reserv.</div>' : '')

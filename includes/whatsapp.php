@@ -368,10 +368,8 @@ function contextoCursosWhatsapp(PDO $pdo): string
     foreach ($turmas as $t) {
         $modalidades = modalidadesPortal($t);
         $valores = [];
-        if (in_array('prazo', $modalidades, true)) {
-            $valores[] = valorTotalTurma($t) > 0
-                ? numParcelasPortal($t) . 'x de ' . formatMoney(mensalidadeDoTotal(valorTotalTurma($t), numParcelasPortal($t))) . ' (total ' . formatMoney(valorTotalTurma($t)) . ')'
-                : 'gratuito';
+        if (in_array('prazo', $modalidades, true) && valorTotalTurma($t) > 0) {
+            $valores[] = numParcelasPortal($t) . 'x de ' . formatMoney(mensalidadeDoTotal(valorTotalTurma($t), numParcelasPortal($t))) . ' (total ' . formatMoney(valorTotalTurma($t)) . ')';
         }
         if (in_array('avista', $modalidades, true) && valorAvistaTurma($t) !== null) {
             $valores[] = 'à vista ' . formatMoney(valorAvistaTurma($t));
@@ -388,8 +386,10 @@ function contextoCursosWhatsapp(PDO $pdo): string
         if ($t['carga_horaria']) {
             $linhas[] = '- Carga horária: ' . (int) $t['carga_horaria'] . ' horas';
         }
-        $linhas[] = '- Investimento: ' . ($valores ? implode(' ou ', $valores) : 'consultar a secretaria')
-            . ((float) $t['portal_taxa_matricula'] > 0 ? ' + taxa de matrícula de ' . formatMoney($t['portal_taxa_matricula']) : '');
+        $taxa = (float) $t['portal_taxa_matricula'];
+        $linhas[] = '- Investimento: ' . ($valores
+            ? implode(' ou ', $valores) . ($taxa > 0 ? ' + taxa de matrícula de ' . formatMoney($taxa) : '')
+            : ($taxa > 0 ? 'só a matrícula de ' . formatMoney($taxa) . ', sem mensalidades' : 'consultar a secretaria'));
         $linhas[] = '- Vagas restantes: ' . (int) $t['vagas_site'];
         if ($t['portal_inscricoes_ate']) {
             $linhas[] = '- Inscrições até: ' . formatDate($t['portal_inscricoes_ate']);
